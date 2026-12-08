@@ -553,25 +553,26 @@ pub fn transition(root: &Path, state: &State, options: TransitionOptions) -> Res
 
 fn push_to_gate(root: &Path, expected_oid: &str) -> Result<()> {
     let branch = git::current_branch(root).unwrap_or_else(|| "main".to_string());
-    let remote = format!("HEAD:refs/heads/{branch}");
+    let remote = push_remote(root)?;
+    let refspec = format!("HEAD:refs/heads/{branch}");
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["push", "gate", &remote])
+        .args(["push", &remote, &refspec])
         .output()
-        .context("running git push gate")?;
+        .context("running git push")?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         bail!(
             "gate push failed; completion is NOT published.\n\
-             Recovery:\n  git fetch gate\n  git rebase --gpg-sign gate/main\n  \
-             git push gate {branch}\n\n{stderr}"
+             Recovery:\n  git fetch {remote}\n  git rebase --gpg-sign {remote}/main\n  \
+             git push {remote} {branch}\n\n{stderr}"
         );
     }
     let check = Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["ls-remote", "gate", &format!("refs/heads/{branch}")])
+        .args(["ls-remote", &remote, &format!("refs/heads/{branch}")])
         .output()
         .context("verifying gate ref")?;
     if !check.status.success() {
@@ -591,8 +592,34 @@ fn push_to_gate(root: &Path, expected_oid: &str) -> Result<()> {
              another participant may have pushed. Fetch and reconcile."
         );
     }
-    println!("Pushed {branch} to gate ({})", short_oid(expected_oid));
+    println!("Pushed {branch} to {remote} ({})", short_oid(expected_oid));
     Ok(())
+}
+
+fn push_remote(root: &Path) -> Result<String> {
+    let configured = State::load(root)
+        .ok()
+        .and_then(|state| state.config.gate_remote);
+    for candidate in [
+        configured,
+        Some("origin".to_string()),
+        Some("gate".to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let exists = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["remote", "get-url", &candidate])
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        if exists {
+            return Ok(candidate);
+        }
+    }
+    bail!("no push remote found; add origin or set gate_remote in .rtgit/config.json")
 }
 
 pub fn evidence(root: &Path, state: &State, options: EvidenceOptions) -> Result<()> {
@@ -1059,6 +1086,9 @@ pub(crate) fn write_and_commit_file(
     sign: bool,
 ) -> Result<String> {
     let path = root.join(relative);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    }
     let existed = path.exists();
     fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
 

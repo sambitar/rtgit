@@ -3,6 +3,7 @@ pub mod audit;
 pub mod check;
 pub mod contract;
 pub mod design_check;
+pub mod doctor;
 pub mod feed;
 pub mod gate;
 pub mod git;

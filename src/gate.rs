@@ -90,14 +90,19 @@ fn validate_with_allowed(
 ) -> Result<usize> {
     let report = audit::run_range(root, base, head)?;
     for violation in report.violations {
+        let rule = violation
+            .rule
+            .as_deref()
+            .map(|rule| format!("[{rule}] "))
+            .unwrap_or_default();
         match violation.file {
             Some(file) => violations.push(format!(
-                "{} {file}: {}",
+                "{} {file}: {rule}{}",
                 short(&violation.commit),
                 violation.message
             )),
             None => violations.push(format!(
-                "{}: {}",
+                "{}: {rule}{}",
                 short(&violation.commit),
                 violation.message
             )),
@@ -129,12 +134,15 @@ fn validate_with_allowed(
     for commit in &commits {
         let info = git::signature_info(root, commit, allowed);
         let Some((status, principal, fingerprint)) = info else {
-            violations.push(format!("{}: cannot inspect signature", short(commit)));
+            violations.push(format!(
+                "[identity.signature] {}: cannot inspect signature",
+                short(commit)
+            ));
             continue;
         };
         if status != 'G' {
             violations.push(format!(
-                "{}: commit is not signed by a verifiable enrolled key ({status})",
+                "[identity.signature] {}: commit is not signed by a verifiable enrolled key ({status})",
                 short(commit)
             ));
             continue;
@@ -148,14 +156,14 @@ fn validate_with_allowed(
         });
         let Some(actor) = actor else {
             violations.push(format!(
-                "{}: signer is not enrolled in the registry at {head}",
+                "[identity.enrolled] {}: signer is not enrolled in the registry at {head}",
                 short(commit)
             ));
             continue;
         };
         if actor.status != RegistryStatus::Active || !actor.confirmed {
             violations.push(format!(
-                "{}: signer {} is not active and confirmed",
+                "[identity.confirmed] {}: signer {} is not active and confirmed",
                 short(commit),
                 actor.participant_id
             ));
@@ -176,7 +184,7 @@ fn validate_with_allowed(
             }
             if path.starts_with(".rtgit/") {
                 violations.push(format!(
-                    "{} {path}: agents may not change .rtgit except enrollment \
+                    "[claims.rtgit] {} {path}: agents may not change .rtgit except enrollment \
                      acknowledgment and proposed contracts",
                     short(commit)
                 ));
@@ -189,7 +197,7 @@ fn validate_with_allowed(
                 case_sensitive,
             ) {
                 violations.push(format!(
-                    "{} {path}: no active exclusive/shared claim for {}",
+                    "[claims.path] {} {path}: no active exclusive/shared claim for {}",
                     short(commit),
                     actor.participant_id
                 ));
@@ -211,7 +219,7 @@ fn check_contract_change(
     let old = contract_at(root, &format!("{commit}^"), path);
     let Some(new) = new else {
         violations.push(format!(
-            "{} {path}: contract cannot be parsed",
+            "[contract.parse] {} {path}: contract cannot be parsed",
             short(commit)
         ));
         return;
@@ -233,12 +241,12 @@ fn check_contract_change(
     {
         if !session_scoped(&new) {
             violations.push(format!(
-                "{} {path}: standing contracts may only be activated by a human",
+                "[contract.standing] {} {path}: standing contracts may only be activated by a human",
                 short(commit)
             ));
         } else if contract_expired(&new) {
             violations.push(format!(
-                "{} {path}: session contract has expired",
+                "[contract.session-expired] {} {path}: session contract has expired",
                 short(commit)
             ));
         }
@@ -257,7 +265,7 @@ fn check_contract_change(
         })
     {
         violations.push(format!(
-            "{} {path}: completion requires a passing test/check evidence entry",
+            "[evidence.test-required] {} {path}: completion requires a passing test/check evidence entry",
             short(commit)
         ));
     }

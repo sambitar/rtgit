@@ -2,8 +2,8 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use model::ParticipantType;
 use rtgit::{
-    announce, audit, check, contract, design_check, feed, gate, git, inbox, init, join, model,
-    project_map, push, relay, schema, session, setup, validate,
+    announce, audit, check, contract, design_check, doctor, feed, gate, git, inbox, init, join,
+    model, project_map, push, relay, schema, session, setup, validate,
 };
 use std::path::{Path, PathBuf};
 use validate::Level;
@@ -50,6 +50,12 @@ enum Command {
         /// Do not configure a relay; useful for offline or private setups
         #[arg(long = "no-relay")]
         no_relay: bool,
+        /// Create/use a local bare origin at this path
+        #[arg(long = "local-origin")]
+        local_origin: Option<PathBuf>,
+        /// Replace an existing different origin when --local-origin is used
+        #[arg(long)]
+        force: bool,
     },
     /// Context-aware setup: owner, join, repair, with plan/answers modes
     Setup {
@@ -237,6 +243,18 @@ enum Command {
         dir: PathBuf,
         #[arg(long)]
         json: bool,
+    },
+    /// Diagnose repository, enrollment, relay, origin, and claim state
+    Doctor {
+        /// Emit stable JSON diagnostics
+        #[arg(long)]
+        json: bool,
+        /// Skip relay reachability checks
+        #[arg(long)]
+        offline: bool,
+        /// Apply only safe fixes (contracts dir, stale refs, expired sessions)
+        #[arg(long)]
+        fix: bool,
     },
     /// Audit historical commit signatures and authorization
     Audit {
@@ -530,6 +548,8 @@ fn run() -> Result<()> {
             open_join,
             relay,
             no_relay,
+            local_origin,
+            force,
         } => {
             let kind = parse_participant_type(&participant_type)?;
             let cwd = match &cli.path {
@@ -547,6 +567,8 @@ fn run() -> Result<()> {
                     open_join,
                     relay,
                     no_relay,
+                    local_origin,
+                    force,
                 },
             )
         }
@@ -1106,6 +1128,13 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
+        Command::Doctor { json, offline, fix } => {
+            let root = match cli.path.clone() {
+                Some(path) => path,
+                None => std::env::current_dir()?,
+            };
+            doctor::run(&root, doctor::DoctorOptions { json, offline, fix })
+        }
         Command::Audit { json } => {
             let root = find_root(cli.path.as_deref())?;
             git::toplevel(&root)?;
@@ -1120,9 +1149,16 @@ fn run() -> Result<()> {
                 );
                 for violation in &report.violations {
                     let short = &violation.commit[..violation.commit.len().min(12)];
+                    let rule = violation
+                        .rule
+                        .as_deref()
+                        .map(|rule| format!("[{rule}] "))
+                        .unwrap_or_default();
                     match &violation.file {
-                        Some(file) => println!("  {short} {file}: {}", violation.message),
-                        None => println!("  {short}: {}", violation.message),
+                        Some(file) => {
+                            println!("  {short} {file}: {rule}{}", violation.message)
+                        }
+                        None => println!("  {short}: {rule}{}", violation.message),
                     }
                 }
             }
