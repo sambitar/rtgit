@@ -1617,7 +1617,7 @@ fn inbox_wait_delivers_and_filters() {
     git(&fresh_repo, &["config", "user.email", "t@example.com"]);
     assert!(run_init(&fresh_repo, &public).status.success());
     let (_, fresh_participant) = ids(&fresh_repo);
-    let mut child = rtgit()
+    let child = rtgit()
         .current_dir(&fresh_repo)
         .args([
             "inbox",
