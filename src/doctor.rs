@@ -102,7 +102,11 @@ pub fn run(root: &Path, options: DoctorOptions) -> Result<()> {
     check_origin(root, &mut checks);
     check_stale_refs(root, options.fix, &mut checks);
     check_dirty(root, &mut checks);
-    check_sessions(root, options.fix, &mut checks);
+    let sessions = state
+        .as_ref()
+        .map(|state| state.config.sessions.clone())
+        .unwrap_or_default();
+    check_sessions(root, &sessions, options.fix, &mut checks);
 
     finish(checks, options.json)
 }
@@ -708,12 +712,17 @@ fn check_dirty(root: &Path, checks: &mut Vec<Diagnostic>) {
     }
 }
 
-fn check_sessions(root: &Path, fix: bool, checks: &mut Vec<Diagnostic>) {
+fn check_sessions(
+    root: &Path,
+    sessions: &crate::model::Sessions,
+    fix: bool,
+    checks: &mut Vec<Diagnostic>,
+) {
     let now = time::OffsetDateTime::now_utc();
     let records = session::snapshot(root, &repository_id(root).unwrap_or_default());
     let mut expired = Vec::new();
     for record in &records {
-        if session::derive_state(record, &crate::model::Sessions::default(), now) == "expired" {
+        if session::derive_state(record, sessions, now) == "expired" {
             expired.push(record.session_id.clone());
         }
     }
