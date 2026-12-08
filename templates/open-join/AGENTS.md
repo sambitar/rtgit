@@ -23,7 +23,18 @@ availability. It then installs the local pre-push gate.
 override for a separate gate repository. The relay is read from
 `.rtgit/config.json`.
 
-If setup is incomplete or damaged, use the planner instead of guessing:
+If setup is incomplete or damaged, diagnose before guessing:
+
+```sh
+rtgit doctor
+rtgit doctor --json
+rtgit doctor --fix
+```
+
+`doctor` exits 0 healthy, 1 warnings, 2 errors. `--fix` only creates the
+contracts directory, prunes stale remote refs, and removes expired sessions.
+
+The planner remains available:
 
 ```sh
 rtgit setup --plan --json
