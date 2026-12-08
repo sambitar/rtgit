@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RTGit contract",
+  "description": "Contents of .rtgit/contracts/<contract_id>.json.",
+  "type": "object",
+  "required": [
+    "protocol",
+    "contract_id",
+    "repository_id",
+    "created_by",
+    "assignees",
+    "intent",
+    "scope",
+    "dependencies",
+    "constraints",
+    "completion",
+    "status",
+    "verification",
+    "superseded_by"
+  ],
+  "properties": {
+    "protocol": { "const": "rtgit/1" },
+    "contract_id": { "$ref": "common.schema.json#/$defs/contractId" },
+    "repository_id": { "$ref": "common.schema.json#/$defs/repoId" },
+    "created_by": { "$ref": "common.schema.json#/$defs/participantId" },
+    "session_id": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "common.schema.json#/$defs/sessionId" }
+      ]
+    },
+    "expires_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "assignees": {
+      "type": "array",
+      "minItems": 0,
+      "items": { "$ref": "common.schema.json#/$defs/participantId" }
+    },
+    "intent": {
+      "type": "object",
+      "required": ["title", "description", "objective"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "objective": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "required": ["claims"],
+      "properties": {
+        "claims": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/claim" }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/dependency" }
+    },
+    "constraints": {
+      "type": "object",
+      "required": ["allow_create", "allow_delete", "allow_api_breaking_changes"],
+      "properties": {
+        "allow_create": { "type": "boolean" },
+        "allow_delete": { "type": "boolean" },
+        "allow_api_breaking_changes": { "type": "boolean" },
+        "require_test_evidence": { "type": "boolean", "default": false }
+      }
+    },
+    "completion": {
+      "type": "object",
+      "required": ["expected_outputs", "evidence"],
+      "properties": {
+        "expected_outputs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "evidence": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/evidence" }
+        }
+      }
+    },
+    "status": { "$ref": "common.schema.json#/$defs/contractStatus" },
+    "verification": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "common.schema.json#/$defs/verification" }
+      ]
+    },
+    "superseded_by": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "common.schema.json#/$defs/contractId" }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["session_id"] },
+      "then": { "required": ["expires_at"] }
+    },
+    {
+      "if": { "required": ["expires_at"] },
+      "then": { "required": ["session_id"] }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "verified" } },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "verification": { "$ref": "common.schema.json#/$defs/verification" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "superseded" } },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "superseded_by": { "$ref": "common.schema.json#/$defs/contractId" }
+        }
+      }
+    }
+  ]
+}

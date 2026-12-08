@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RTGit common definitions",
+  "description": "Shared definitions for rtgit/1 documents.",
+  "$defs": {
+    "repoId": {
+      "type": "string",
+      "pattern": "^repo_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "participantId": {
+      "type": "string",
+      "pattern": "^prt_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "contractId": {
+      "type": "string",
+      "pattern": "^ctr_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "claimId": {
+      "type": "string",
+      "pattern": "^clm_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "dependencyId": {
+      "type": "string",
+      "pattern": "^dep_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "relationId": {
+      "type": "string",
+      "pattern": "^rel_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "sessionId": {
+      "type": "string",
+      "pattern": "^ses_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$"
+    },
+    "commitOid": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "allOf": [
+        { "pattern": "^[^/\\\\]+(?:/[^/\\\\]+)*$" },
+        { "not": { "pattern": "(?:^|/)\\.\\.?(?:$|/)" } }
+      ]
+    },
+    "glob": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Segment-based glob. '**' is permitted only as a whole segment; that rule is enforced semantically, not by this schema.",
+      "allOf": [
+        { "pattern": "^[^/\\\\]+(?:/[^/\\\\]+)*$" },
+        { "not": { "pattern": "(?:^|/)\\.\\.?(?:$|/)" } },
+        { "not": { "pattern": "[\\[\\]{}!]" } }
+      ]
+    },
+    "resource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "path"],
+          "properties": {
+            "type": { "const": "file" },
+            "path": { "$ref": "#/$defs/path" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "path"],
+          "properties": {
+            "type": { "const": "directory" },
+            "path": { "$ref": "#/$defs/path" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "pattern"],
+          "properties": {
+            "type": { "const": "file_glob" },
+            "pattern": { "$ref": "#/$defs/glob" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "name"],
+          "properties": {
+            "type": { "enum": ["symbol", "module", "interface", "custom"] },
+            "name": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "claim": {
+      "type": "object",
+      "required": ["claim_id", "resource", "mode", "purpose"],
+      "properties": {
+        "claim_id": { "$ref": "#/$defs/claimId" },
+        "resource": { "$ref": "#/$defs/resource" },
+        "mode": { "enum": ["exclusive", "shared", "observe"] },
+        "purpose": { "type": "string", "minLength": 1 }
+      }
+    },
+    "contractStatus": {
+      "enum": [
+        "proposed",
+        "accepted",
+        "active",
+        "blocked",
+        "completed",
+        "verified",
+        "rejected",
+        "cancelled",
+        "abandoned",
+        "superseded"
+      ]
+    },
+    "participantType": {
+      "enum": ["human", "ai", "automation"]
+    },
+    "relationType": {
+      "enum": [
+        "depends_on",
+        "implements",
+        "exposes",
+        "consumes",
+        "owns",
+        "tests",
+        "documents",
+        "related_to"
+      ]
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["op", "value"],
+          "properties": {
+            "op": { "const": "status_is" },
+            "value": { "$ref": "#/$defs/contractStatus" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "commit"],
+          "properties": {
+            "op": { "const": "commit_is_ancestor" },
+            "commit": { "$ref": "#/$defs/commitOid" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op"],
+          "properties": {
+            "op": { "enum": ["exists", "absent"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "sha256"],
+          "properties": {
+            "op": { "const": "content_hash_equals" },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "contract_id"],
+          "properties": {
+            "op": { "const": "provided_by" },
+            "contract_id": { "$ref": "#/$defs/contractId" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op"],
+          "properties": {
+            "op": { "const": "acknowledged" },
+            "note": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "dependency": {
+      "type": "object",
+      "required": ["dependency_id", "type", "target", "condition", "on_change"],
+      "properties": {
+        "dependency_id": { "$ref": "#/$defs/dependencyId" },
+        "type": { "enum": ["contract", "resource", "interface", "external"] },
+        "target": { "type": "string", "minLength": 1 },
+        "condition": { "$ref": "#/$defs/condition" },
+        "on_change": { "enum": ["notify", "block"] },
+        "acknowledgement": {
+          "type": "object",
+          "required": ["state", "by"],
+          "properties": {
+            "state": { "enum": ["satisfied", "waived"] },
+            "by": { "$ref": "#/$defs/participantId" },
+            "note": { "type": "string" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "const": "contract" } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "target": { "$ref": "#/$defs/contractId" },
+              "condition": {
+                "properties": {
+                  "op": { "enum": ["status_is", "commit_is_ancestor"] }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "resource" } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "condition": {
+                "properties": {
+                  "op": { "enum": ["exists", "absent", "content_hash_equals"] }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "interface" } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "condition": {
+                "properties": { "op": { "enum": ["provided_by"] } }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "external" } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "condition": {
+                "properties": { "op": { "enum": ["acknowledged"] } }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "ref"],
+          "properties": {
+            "kind": { "const": "commit" },
+            "ref": { "$ref": "#/$defs/commitOid" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "name", "command", "result", "at"],
+          "properties": {
+            "kind": { "const": "check" },
+            "name": { "type": "string", "minLength": 1 },
+            "command": { "type": "string", "minLength": 1 },
+            "result": { "enum": ["pass", "fail"] },
+            "at": { "$ref": "#/$defs/timestamp" },
+            "commit": { "$ref": "#/$defs/commitOid" },
+            "summary": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "verification": {
+      "type": "object",
+      "required": ["verified_commit", "verified_by", "method"],
+      "properties": {
+        "verified_commit": { "$ref": "#/$defs/commitOid" },
+        "verified_by": { "$ref": "#/$defs/participantId" },
+        "method": { "enum": ["review", "automated", "self"] }
+      }
+    }
+  }
+}

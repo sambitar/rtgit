@@ -1,0 +1,18 @@
+{
+  "protocol": "rtgit/1",
+  "repository_id": "repo_01JBX8K3ZR5N7Q2M4T6V8W0Y1C",
+  "project_name": "example-project",
+  "matching": { "case_sensitive": true },
+  "sessions": {
+    "heartbeat_ms": 30000,
+    "lease_ms": 90000,
+    "idle_ms": 300000,
+    "expired_ms": 900000
+  },
+  "policy": {
+    "self_accept": false,
+    "self_verify": false,
+    "evidence_required": true
+  },
+  "relays": []
+}

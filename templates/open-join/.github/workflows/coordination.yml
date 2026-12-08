@@ -1,0 +1,43 @@
+name: Coordination gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  RTGIT_SOURCE_TOKEN: ${{ secrets.RTGIT_SOURCE_TOKEN }}
+
+jobs:
+  coordination:
+    name: coordination
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Verify signed commits and claims
+        run: |
+          python3 tools/claim-gate.py \
+            --base "origin/${{ github.base_ref }}" \
+            --head HEAD
+
+      - name: Install the RTGit reference client
+        if: env.RTGIT_SOURCE_TOKEN != ''
+        run: |
+          cargo install --git \
+            "https://x-access-token:${RTGIT_SOURCE_TOKEN}@github.com/sambitar/rtgit.git" \
+            --locked
+
+      - name: RTGit audit, schema, and conflict checks
+        if: env.RTGIT_SOURCE_TOKEN != ''
+        run: |
+          rtgit --path . audit
+          rtgit --path . schema-check
+          rtgit --path . check --fail-on-conflict

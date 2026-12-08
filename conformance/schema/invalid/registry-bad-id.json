@@ -1,0 +1,22 @@
+{
+  "protocol": "rtgit/1",
+  "participants": [
+    {
+      "participant_id": "prt_bad",
+      "type": "human",
+      "name": "Broken",
+      "keys": [
+        {
+          "algorithm": "ssh",
+          "key": "ssh-ed25519 AAAA",
+          "fingerprint": "SHA256:example"
+        }
+      ],
+      "capabilities": [],
+      "trust": "restricted",
+      "status": "active",
+      "confirmed": true,
+      "enrolled_by": "prt_bad"
+    }
+  ]
+}

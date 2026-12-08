@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RTGit repository config",
+  "description": "Contents of .rtgit/config.json.",
+  "type": "object",
+  "required": ["protocol", "repository_id", "project_name"],
+  "properties": {
+    "protocol": { "const": "rtgit/1" },
+    "repository_id": { "$ref": "common.schema.json#/$defs/repoId" },
+    "project_name": { "type": "string", "minLength": 1 },
+    "matching": {
+      "type": "object",
+      "properties": {
+        "case_sensitive": { "type": "boolean", "default": true }
+      }
+    },
+    "sessions": {
+      "type": "object",
+      "properties": {
+        "heartbeat_ms": { "type": "integer", "minimum": 1000, "default": 30000 },
+        "lease_ms": { "type": "integer", "minimum": 1000, "default": 90000 },
+        "idle_ms": { "type": "integer", "minimum": 1000, "default": 300000 },
+        "expired_ms": { "type": "integer", "minimum": 1000, "default": 900000 }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "self_accept": { "type": "boolean", "default": false },
+        "self_verify": { "type": "boolean", "default": false },
+        "evidence_required": { "type": "boolean", "default": true },
+        "require_test_evidence": { "type": "boolean", "default": false }
+      }
+    },
+    "relays": {
+      "type": "array",
+      "items": { "type": "string", "format": "uri" },
+      "default": []
+    },
+    "gate_remote": { "type": "string", "minLength": 1 }
+  }
+}

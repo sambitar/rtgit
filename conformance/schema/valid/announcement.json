@@ -1,0 +1,11 @@
+{
+  "protocol": "rtgit/1",
+  "kind": "commit.announced",
+  "repository_id": "repo_01JBX8K3ZR5N7Q2M4T6V8W0Y1C",
+  "participant_id": "prt_01JBX9A2Q4W6E8R0T2Y4V6J8P0",
+  "session_id": "ses_01JBXF0P1V3X5Z7B9D1F3H5J7M",
+  "sent_at": "2026-12-07T18:30:00Z",
+  "commit_oid": "0123456789abcdef0123456789abcdef01234567",
+  "ref": "refs/heads/main",
+  "signature": "-----BEGIN SSH SIGNATURE-----\nexample\n-----END SSH SIGNATURE-----"
+}

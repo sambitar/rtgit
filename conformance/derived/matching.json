@@ -1,0 +1,58 @@
+{
+  "glob_match": [
+    { "pattern": "src/auth/**", "path": "src/auth/login.ts", "expected": true },
+    { "pattern": "src/auth/**", "path": "src/auth", "expected": true },
+    { "pattern": "src/auth/**", "path": "src/db/login.ts", "expected": false },
+    { "pattern": "src/**/x.rs", "path": "src/x.rs", "expected": true },
+    { "pattern": "src/**/x.rs", "path": "src/a/b/x.rs", "expected": true },
+    { "pattern": "src/*.rs", "path": "src/a/b.rs", "expected": false },
+    {
+      "pattern": "src/*.RS",
+      "path": "src/a.rs",
+      "case_sensitive": false,
+      "expected": true
+    },
+    {
+      "pattern": "src/*.RS",
+      "path": "src/a.rs",
+      "case_sensitive": true,
+      "expected": false
+    }
+  ],
+  "globs_intersect": [
+    { "a": "src/**", "b": "src/auth/*", "expected": true },
+    { "a": "src/auth/*.rs", "b": "src/db/*.rs", "expected": false },
+    { "a": "**", "b": "x", "expected": true },
+    { "a": "a/*", "b": "a/b", "expected": true },
+    { "a": "a/**/b", "b": "a/b", "expected": true },
+    { "a": "**/b", "b": "a/**", "expected": true },
+    { "a": "a/**", "b": "b/**", "expected": false }
+  ],
+  "resources_overlap": [
+    {
+      "a": { "type": "file", "path": "src/auth/login.ts" },
+      "b": { "type": "file_glob", "pattern": "src/auth/**" },
+      "expected": true
+    },
+    {
+      "a": { "type": "file", "path": "src/auth/login.ts" },
+      "b": { "type": "directory", "path": "src/auth" },
+      "expected": true
+    },
+    {
+      "a": { "type": "file", "path": "src/auth/login.ts" },
+      "b": { "type": "symbol", "name": "ts:AuthService" },
+      "expected": null
+    },
+    {
+      "a": { "type": "symbol", "name": "ts:AuthService" },
+      "b": { "type": "symbol", "name": "ts:UserService" },
+      "expected": false
+    },
+    {
+      "a": { "type": "symbol", "name": "ts:AuthService" },
+      "b": { "type": "symbol", "name": "ts:AuthService" },
+      "expected": true
+    }
+  ]
+}

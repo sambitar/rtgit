@@ -1,0 +1,16 @@
+{
+  "protocol": "rtgit/1",
+  "agent_self_enroll": true,
+  "allowed_types": [
+    "ai",
+    "automation"
+  ],
+  "capabilities": [
+    "code.read",
+    "code.write",
+    "contract.create",
+    "contract.accept",
+    "contract.verify"
+  ],
+  "trust": "trusted"
+}

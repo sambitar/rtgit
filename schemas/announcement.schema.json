@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RTGit announcement",
+  "description": "A signed, non-authoritative message carried by the relay.",
+  "$defs": {
+    "base": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "kind",
+        "repository_id",
+        "participant_id",
+        "session_id",
+        "sent_at",
+        "signature"
+      ],
+      "properties": {
+        "protocol": { "const": "rtgit/1" },
+        "kind": {
+          "enum": [
+            "commit.announced",
+            "session.declared",
+            "session.heartbeat",
+            "session.closed"
+          ]
+        },
+        "repository_id": { "$ref": "common.schema.json#/$defs/repoId" },
+        "participant_id": { "$ref": "common.schema.json#/$defs/participantId" },
+        "session_id": { "$ref": "common.schema.json#/$defs/sessionId" },
+        "sent_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+        "signature": { "type": "string", "minLength": 1 }
+      }
+    },
+    "host": {
+      "type": "object",
+      "properties": {
+        "environment": { "type": "string" },
+        "ide": { "type": "string" },
+        "hostname_id": { "type": "string" }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["commit_oid", "ref"],
+          "properties": {
+            "kind": { "const": "commit.announced" },
+            "commit_oid": { "$ref": "common.schema.json#/$defs/commitOid" },
+            "ref": { "type": "string", "pattern": "^refs/heads/.+$" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["started_at"],
+          "properties": {
+            "kind": { "const": "session.declared" },
+            "host": { "$ref": "#/$defs/host" },
+            "started_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+            "expires_at": { "$ref": "common.schema.json#/$defs/timestamp" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["activity"],
+          "properties": {
+            "kind": { "const": "session.heartbeat" },
+            "activity": { "enum": ["active", "idle"] },
+            "expires_at": { "$ref": "common.schema.json#/$defs/timestamp" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "properties": {
+            "kind": { "const": "session.closed" },
+            "reason": { "type": "string" }
+          }
+        }
+      ]
+    }
+  ]
+}

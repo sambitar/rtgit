@@ -1,0 +1,45 @@
+#!/bin/sh
+GATE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+TOOLS="$GATE/trusted/claim-gate.py"
+fail() { echo "RTGit gate: $1" >&2; exit 1; }
+accepted=$(mktemp)
+trap 'rm -f "$accepted"' EXIT
+while read old new ref; do
+  case "$ref" in "") continue ;; esac
+  if [ "$new" = "0000000000000000000000000000000000000000" ]; then
+    fail "refusing deletion of $ref"
+  fi
+  tmp=$(mktemp -d)
+  if ! git --git-dir="$GATE" archive --format=tar "$new" > "$tmp/tree.tar"; then
+    rm -rf "$tmp"; fail "cannot read incoming tree for $ref"
+  fi
+  if ! tar -xf "$tmp/tree.tar" -C "$tmp"; then
+    rm -rf "$tmp"; fail "cannot unpack incoming tree for $ref"
+  fi
+  base="$old"
+  if [ "$old" = "0000000000000000000000000000000000000000" ]; then
+    if git --git-dir="$GATE" merge-base --is-ancestor refs/heads/main "$new" 2>/dev/null; then
+      base=refs/heads/main
+    else
+      base=""
+    fi
+  fi
+  if [ -n "$base" ]; then
+    if ! python3 "$TOOLS" --repo "$GATE" --base "$base" --head "$new" --rtgit-dir "$tmp/.rtgit" >&2; then
+      rm -rf "$tmp"; fail "claim check failed for $ref"
+    fi
+  else
+    if ! python3 "$TOOLS" --repo "$GATE" --head "$new" --rtgit-dir "$tmp/.rtgit" >&2; then
+      rm -rf "$tmp"; fail "claim check failed for $ref"
+    fi
+  fi
+  rm -rf "$tmp"
+  printf '%s %s\n' "$new" "$ref" >> "$accepted"
+done
+while read new ref; do
+  case "$ref" in "") continue ;; esac
+  unset GIT_QUARANTINE_PATH
+  if ! git --git-dir="$GATE" push origin "$new:$ref" >&2; then
+    fail "upstream push failed for $ref"
+  fi
+done < "$accepted"

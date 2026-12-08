@@ -1,0 +1,43 @@
+{
+  "protocol": "rtgit/1",
+  "contract_id": "ctr_01JBXB4H6N8P0R2T4V6X8Z0A2C",
+  "repository_id": "repo_01JBX8K3ZR5N7Q2M4T6V8W0Y1C",
+  "created_by": "prt_01JBX9A2Q4W6E8R0T2Y4V6J8P0",
+  "assignees": ["prt_01JBX9A2Q4W6E8R0T2Y4V6J8P0"],
+  "intent": {
+    "title": "Implement refresh tokens",
+    "description": "Add refresh token rotation",
+    "objective": "Secure authentication lifecycle"
+  },
+  "scope": {
+    "claims": [
+      {
+        "claim_id": "clm_01JBXB5J7Q9S1V3W5Y7A9C1E3G",
+        "resource": { "type": "file_glob", "pattern": "src/auth/**" },
+        "mode": "exclusive",
+        "purpose": "Implement refresh token rotation"
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "dependency_id": "dep_01JBXC6K8R0T2V4X6Z8B0D2F4H",
+      "type": "contract",
+      "target": "ctr_01JBXD7M9S1V3W5Y7A9C1E3G5J",
+      "condition": { "op": "status_is", "value": "verified" },
+      "on_change": "notify"
+    }
+  ],
+  "constraints": {
+    "allow_create": true,
+    "allow_delete": false,
+    "allow_api_breaking_changes": false
+  },
+  "completion": {
+    "expected_outputs": ["Refresh token implementation", "Automated tests"],
+    "evidence": []
+  },
+  "status": "active",
+  "verification": null,
+  "superseded_by": null
+}

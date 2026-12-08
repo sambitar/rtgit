@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RTGit project map",
+  "description": "Contents of .rtgit/project-map.json.",
+  "type": "object",
+  "required": ["protocol", "repository_id", "relations"],
+  "properties": {
+    "protocol": { "const": "rtgit/1" },
+    "repository_id": { "$ref": "common.schema.json#/$defs/repoId" },
+    "relations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "relation_id",
+          "from",
+          "to",
+          "type",
+          "rationale",
+          "created_by",
+          "status"
+        ],
+        "properties": {
+          "relation_id": { "$ref": "common.schema.json#/$defs/relationId" },
+          "from": { "$ref": "common.schema.json#/$defs/resource" },
+          "to": { "$ref": "common.schema.json#/$defs/resource" },
+          "type": { "$ref": "common.schema.json#/$defs/relationType" },
+          "rationale": { "type": "string", "minLength": 1 },
+          "created_by": { "$ref": "common.schema.json#/$defs/participantId" },
+          "status": { "enum": ["proposed", "approved", "rejected"] },
+          "approved_by": {
+            "oneOf": [
+              { "type": "null" },
+              { "$ref": "common.schema.json#/$defs/participantId" }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "status": { "const": "approved" } },
+              "required": ["status"]
+            },
+            "then": {
+              "required": ["approved_by"],
+              "properties": {
+                "approved_by": { "$ref": "common.schema.json#/$defs/participantId" }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

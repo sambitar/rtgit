@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RTGit participant registry",
+  "description": "Contents of .rtgit/registry.json.",
+  "type": "object",
+  "required": ["protocol", "participants"],
+  "properties": {
+    "protocol": { "const": "rtgit/1" },
+    "participants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "participant_id",
+          "type",
+          "name",
+          "keys",
+          "capabilities",
+          "trust",
+          "status",
+          "confirmed",
+          "enrolled_by"
+        ],
+        "properties": {
+          "participant_id": { "$ref": "common.schema.json#/$defs/participantId" },
+          "type": { "$ref": "common.schema.json#/$defs/participantType" },
+          "name": { "type": "string", "minLength": 1 },
+          "keys": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["algorithm", "key", "fingerprint"],
+              "properties": {
+                "algorithm": { "enum": ["ssh", "openpgp"] },
+                "key": { "type": "string", "minLength": 1 },
+                "fingerprint": { "type": "string", "minLength": 1 },
+                "added_by": { "$ref": "common.schema.json#/$defs/participantId" },
+                "added_at": { "$ref": "common.schema.json#/$defs/timestamp" }
+              }
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "trust": { "enum": ["trusted", "restricted"] },
+          "status": { "enum": ["active", "revoked"] },
+          "confirmed": { "type": "boolean" },
+          "enrolled_by": { "$ref": "common.schema.json#/$defs/participantId" },
+          "created_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+          "updated_at": { "$ref": "common.schema.json#/$defs/timestamp" }
+        }
+      }
+    }
+  }
+}

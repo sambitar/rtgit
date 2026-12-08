@@ -1,0 +1,16 @@
+{
+  "protocol": "rtgit/1",
+  "repository_id": "repo_01JBX8K3ZR5N7Q2M4T6V8W0Y1C",
+  "relations": [
+    {
+      "relation_id": "rel_01JBXE8N0T2V4X6Z8B0D2F4H6J",
+      "from": { "type": "module", "name": "npm:@scope/auth" },
+      "to": { "type": "file", "path": "src/auth/login.ts" },
+      "type": "depends_on",
+      "rationale": "Auth module calls the login handler",
+      "created_by": "prt_01JBX9A2Q4W6E8R0T2Y4V6J8P0",
+      "status": "approved",
+      "approved_by": "prt_01JBX9A2Q4W6E8R0T2Y4V6J8P0"
+    }
+  ]
+}
