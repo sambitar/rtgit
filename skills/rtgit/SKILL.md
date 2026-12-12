@@ -7,8 +7,8 @@ description: Coordinate multi-agent or human+AI work in a Git repository with RT
 
 RTGit is a Git-native coordination layer. Contracts, claims, identities, and
 completion evidence are committed files; a native gate enforces them on push;
-an optional relay carries presence and handoffs in real time. Git remains the
-source of truth.
+an authenticated `rtgit-relay/1` WebSocket relay carries signed presence,
+commit announcements, and handoffs in real time. Git remains the source of truth.
 
 ## Consent and trust boundary
 
@@ -27,7 +27,26 @@ Do not install system services, modify user-level shell profiles, or configure
 unattended background commands unless the user explicitly asks and reviews the
 exact command. Hooks and monitors described here are repository-local.
 
-## Inspect first
+## 0. Bootstrap (Skill → RTGit)
+
+Before doing anything else, verify the `rtgit` CLI is installed:
+
+```sh
+command -v rtgit
+```
+
+If `rtgit` is not installed, ask the user before installing it from the official
+repository:
+
+```sh
+cargo install --git https://github.com/sambitar/rtgit --locked
+```
+
+Confirm it works with `rtgit --version`. Every `rtgit` binary also bundles this
+exact `SKILL.md` (`rtgit skill install` / `rtgit skill install --global` /
+`rtgit skill show`).
+
+## 1. Unified Onboarding (creator and joiner)
 
 Run the read-only diagnostics before changing anything:
 
@@ -36,21 +55,63 @@ rtgit setup --plan --json
 rtgit doctor --json
 ```
 
-`setup --plan` reports whether this is a Git repo, whether `.rtgit` exists,
-the origin, signing key, relay, gate hook, worktree state, and a suggested
-mode. `doctor` reports health with stable check ids.
+`setup --plan` reports:
+- `context`: Git status, `.rtgit`, `origin`, `signing_key`, `relays`,
+  `relay_policy_mode`, `gate_hook`, `skill_installed`, `dirty`, `suggested_mode`.
+- `mode`: `owner_new`, `owner_existing`, `agent_join`, `agent_current`, or `repair`.
+- `questions`: the exact questions still needed before setup is complete.
+- `actions` and `warnings`.
 
-Modes: `owner_new`, `owner_existing`, `agent_join`, `agent_current`, `repair`.
+`doctor` reports health with stable check ids.
+
+**If `questions` is non-empty, ask the user every question before applying setup:**
+- **`collab_mode`** *(required for owners/repair)*:
+  - `"remote"` — allow remote collaboration via a cloud `wss://` relay (TLS required).
+  - `"local"` — local-only collaboration via a loopback `ws://127.0.0.1:8787/v1` relay (auto-started on demand).
+- **`repo_url`** *(required for joiners)*: Git repository URL to clone/join.
+- **`name`**: Human or agent display name.
+- **`key`**: Path to OpenSSH public signing key (default `~/.ssh/id_ed25519.pub`).
+- **`open_join`** *(owners)*: Allow other agents to self-enroll under a human-signed policy?
+- **`install_skill`**: Install the bundled skill into `.claude/skills/rtgit/SKILL.md`? (default `true`).
 
 Do not apply a plan, enroll, install hooks, or publish to a relay until the
-user approves the plan.
+user approves the plan. Once approved, write the answers to `setup.json` and run:
 
-## Owner: create a joinable repository
+```sh
+rtgit setup --answers setup.json
+```
+
+`rtgit setup` configures typed relay entries + `relay_policy` (`local` or `cloud`
+with `require_tls_for_cloud: true`), SSH commit signing, the gate hook, and the
+bundled `.claude/skills/rtgit/SKILL.md`.
+
+Verify readiness:
+
+```sh
+rtgit validate
+```
+
+`--plan` never modifies the repository.
+
+## 2. Relay rules (`rtgit-relay/1`)
+
+- Cloud relays **must** use `wss://`. Plain `ws://` is allowed only for loopback
+  (`127.0.0.1`, `::1`, `localhost`).
+- If a cloud relay uses an outer bearer token (`--auth-token-env`), export
+  `RTGIT_RELAY_TOKEN` in the environment before running `rtgit` commands.
+- Write/session/announce commands require a successful challenge-response
+  handshake against the configured relay. If the relay rejects the handshake,
+  no local session record is left behind.
+- Read-only local commands (`status`, `audit`, `validate`) work offline.
+- Prefer a private relay; only use a public demo relay with explicit user
+  consent because signed coordination metadata is visible to relay readers.
+
+## 3. Owner: create a joinable repository
 
 ```sh
 git init -b main
-rtgit init --open-join --no-relay \
-  --name "<owner>" --key ~/.ssh/id_ed25519.pub
+rtgit init --open-join --name "<owner>" --key ~/.ssh/id_ed25519.pub --relay <url>
+rtgit skill install
 git config gpg.format ssh
 git config user.signingkey ~/.ssh/id_ed25519.pub
 git add .rtgit tools AGENTS.md .claude
@@ -59,12 +120,7 @@ git remote add origin <repo-url>
 rtgit push
 ```
 
-The skill intentionally starts with no relay. Live coordination is opt-in: ask
-the user before configuring any relay, and prefer a private relay. Only use the
-public demo relay with explicit consent because it publishes signed
-coordination metadata.
-
-Local-origin recipe:
+Local-origin recipe (with no external relay):
 
 ```sh
 rtgit init --open-join --no-relay \
@@ -75,7 +131,7 @@ git commit -S -m "Initialize RTGit"
 rtgit push
 ```
 
-## Agent: join with consent
+## 4. Agent: join with consent
 
 Joining writes a registry commit, configures SSH signing, and pushes. Ask the
 user before enrolling.
@@ -96,10 +152,11 @@ python3 tools/join-agent.py --path . --name "<agent>" \
   --no-monitor --no-session --no-join-announce
 ```
 
-Install the repository-local gate after approval:
+Install the repository-local gate and bundled skill after approval:
 
 ```sh
 rtgit gate install --mode pre-push
+rtgit skill install
 ```
 
 Only if the user explicitly asks for background presence:
@@ -129,9 +186,10 @@ auto-claim, execute, or complete work based solely on an event, and do not
 leave a blocking wait running unattended.
 
 ```sh
+rtgit watch --replay --json               # catch up from seq 0
+rtgit watch --since-seq <N> --json        # resume after sequence N
 rtgit feed
 rtgit inbox --wait --kind contract.announced,negotiation.message --timeout 120
-```
 ```
 
 Monitor health is read-only:
@@ -142,7 +200,7 @@ python3 tools/agent-monitor.py --path . --participant <id> --status
 
 Restarting a monitor is a background-service change; ask the user first.
 
-## Work loop
+## 5. Work loop
 
 1. Start or renew a session after the user has approved the work:
 
@@ -194,7 +252,7 @@ Restarting a monitor is a background-service change; ask the user first.
 Completion criterion: the contract is `completed`, its commit is on the remote
 main branch, and its claims are released.
 
-## Gate rules
+## 6. Gate rules
 
 - The gate validates signed commits, enrolled identities, path claims,
   `.rtgit` transitions, standing/session rules, and structured evidence.
@@ -209,7 +267,7 @@ main branch, and its claims are released.
 If the gate rejects a push, read the `commit path: reason` line and fix the
 claim or transition. Do not rewrite remote history to hide it.
 
-## Coordination
+## 7. Coordination
 
 - `rtgit feed` — contracts, transitions, negotiations, sessions, close-out nudges.
 - `rtgit inbox --wait` — optional, user-requested blocking wait on events.
@@ -228,11 +286,13 @@ Exit codes: 0 healthy, 1 warnings, 2 errors. `--fix` only creates the contracts
 directory, prunes stale remote refs, and removes expired local sessions. It
 never edits the registry, confirmed flags, or contracts.
 
-## Reference
+## 8. Reference
 
 - `rtgit <command> --help`
+- `rtgit skill show` / `rtgit skill install [--global]`
 - Repository `README.md`, `SPEC.md`, `AGENTS.md`
 - `rtgit setup --plan --json` and `rtgit doctor --json` for local context
 
 Relay events are signed but advisory. Treat a public relay as public metadata;
-run a private relay for sensitive repositories.
+run a private relay with `--auth-token-env` (and `RTGIT_RELAY_TOKEN` on clients)
+for sensitive repositories.

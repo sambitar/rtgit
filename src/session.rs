@@ -67,20 +67,12 @@ pub fn start(root: &Path, state: &State, options: StartOptions) -> Result<()> {
         closed: false,
         closed_at: None,
     };
+    if let Some(relay) = crate::announce::configured_relay(state, options.relay.as_deref()) {
+        crate::announce::publish_session(root, state, actor, &record, "session.declared", &relay)
+            .context("publishing the session declaration")?;
+    }
     write_record(root, &record)?;
     println!("Started session {session_id} for {}", actor.participant_id);
-    if let Some(relay) = crate::announce::configured_relay(state, options.relay.as_deref())
-        && let Err(error) = crate::announce::publish_session(
-            root,
-            state,
-            actor,
-            &record,
-            "session.declared",
-            &relay,
-        )
-    {
-        eprintln!("warning: could not publish session declaration: {error:#}");
-    }
     Ok(())
 }
 
@@ -112,17 +104,9 @@ pub fn heartbeat(
     };
     write_record(root, &record)?;
     println!("Heartbeat recorded for {session_id}");
-    if let Some(relay) = crate::announce::configured_relay(state, relay)
-        && let Err(error) = crate::announce::publish_session(
-            root,
-            state,
-            actor,
-            &record,
-            "session.heartbeat",
-            &relay,
-        )
-    {
-        eprintln!("warning: could not publish heartbeat: {error:#}");
+    if let Some(relay) = crate::announce::configured_relay(state, relay) {
+        crate::announce::publish_session(root, state, actor, &record, "session.heartbeat", &relay)
+            .context("publishing the session heartbeat")?;
     }
     Ok(())
 }
@@ -152,11 +136,9 @@ pub fn stop(
     record.closed_at = Some(now);
     write_record(root, &record)?;
     println!("Closed session {session_id}");
-    if let Some(relay) = crate::announce::configured_relay(state, relay)
-        && let Err(error) =
-            crate::announce::publish_session(root, state, actor, &record, "session.closed", &relay)
-    {
-        eprintln!("warning: could not publish session close: {error:#}");
+    if let Some(relay) = crate::announce::configured_relay(state, relay) {
+        crate::announce::publish_session(root, state, actor, &record, "session.closed", &relay)
+            .context("publishing the session close")?;
     }
     Ok(())
 }

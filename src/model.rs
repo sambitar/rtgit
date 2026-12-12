@@ -27,10 +27,81 @@ pub struct Config {
     #[serde(default)]
     pub policy: Policy,
     #[serde(default)]
-    pub relays: Vec<String>,
+    pub relays: Vec<RelayEntry>,
+    #[serde(default)]
+    pub relay_policy: RelayPolicy,
     /// Remote used for gate pushes (defaults to origin when absent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate_remote: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RelayEntry {
+    Url(String),
+    Detailed {
+        url: String,
+        #[serde(default)]
+        mode: Option<RelayMode>,
+        #[serde(default)]
+        priority: i64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelayMode {
+    Local,
+    Cloud,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RelayPolicyMode {
+    #[default]
+    Auto,
+    Local,
+    Cloud,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RelayPolicy {
+    #[serde(default)]
+    pub mode: RelayPolicyMode,
+    #[serde(default = "default_true")]
+    pub require_tls_for_cloud: bool,
+}
+
+impl Default for RelayPolicy {
+    fn default() -> Self {
+        Self {
+            mode: RelayPolicyMode::Auto,
+            require_tls_for_cloud: true,
+        }
+    }
+}
+
+impl RelayEntry {
+    pub fn url(&self) -> &str {
+        match self {
+            RelayEntry::Url(url) => url,
+            RelayEntry::Detailed { url, .. } => url,
+        }
+    }
+
+    pub fn mode(&self) -> Option<RelayMode> {
+        match self {
+            RelayEntry::Url(_) => None,
+            RelayEntry::Detailed { mode, .. } => *mode,
+        }
+    }
+
+    pub fn priority(&self) -> i64 {
+        match self {
+            RelayEntry::Url(_) => 0,
+            RelayEntry::Detailed { priority, .. } => *priority,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

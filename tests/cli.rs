@@ -1617,7 +1617,7 @@ fn inbox_wait_delivers_and_filters() {
     git(&fresh_repo, &["config", "user.email", "t@example.com"]);
     assert!(run_init(&fresh_repo, &public).status.success());
     let (_, fresh_participant) = ids(&fresh_repo);
-    let mut child = rtgit()
+    let child = rtgit()
         .current_dir(&fresh_repo)
         .args([
             "inbox",
@@ -3150,8 +3150,83 @@ fn setup_repair_configures_relay_and_hook() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(hook.is_file());
+    assert!(repo.path().join(".claude/skills/rtgit/SKILL.md").is_file());
     let config = read_json(&repo.path().join(".rtgit/config.json"));
-    assert_eq!(config["relays"], json!(["wss://hushrelay.space/rtgit"]));
+    assert_eq!(
+        config["relays"],
+        json!([
+            { "url": "wss://hushrelay.space/rtgit", "mode": "cloud", "priority": 1 }
+        ])
+    );
+    assert_eq!(
+        config["relay_policy"],
+        json!({ "mode": "cloud", "require_tls_for_cloud": true })
+    );
+}
+
+#[test]
+fn setup_plan_emits_onboarding_questions_and_local_collab_mode() {
+    let repo = git_repo();
+    let keys = TempDir::new().unwrap();
+    let (_, public) = ssh_keypair(keys.path());
+
+    let plan_out = rtgit()
+        .current_dir(repo.path())
+        .args(["setup", "--plan", "--json"])
+        .output()
+        .unwrap();
+    assert!(plan_out.status.success());
+    let plan: Value = serde_json::from_slice(&plan_out.stdout).unwrap();
+    let question_ids: Vec<&str> = plan["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|q| q["id"].as_str())
+        .collect();
+    assert!(question_ids.contains(&"collab_mode"), "{question_ids:?}");
+    assert!(question_ids.contains(&"install_skill"), "{question_ids:?}");
+
+    let answers = keys.path().join("answers.json");
+    fs::write(
+        &answers,
+        serde_json::to_string_pretty(&json!({
+            "mode": "owner_new",
+            "name": "Local Owner",
+            "key": public.to_str().unwrap(),
+            "collab_mode": "local",
+            "commit": false,
+            "push": false
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let apply_out = rtgit()
+        .current_dir(repo.path())
+        .args(["setup", "--answers", answers.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        apply_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&apply_out.stderr)
+    );
+    let config = read_json(&repo.path().join(".rtgit/config.json"));
+    assert_eq!(
+        config["relays"],
+        json!([
+            { "url": "ws://127.0.0.1:8787/v1", "mode": "local", "priority": 1 }
+        ])
+    );
+    assert_eq!(config["relay_policy"]["mode"], json!("local"));
+
+    let skill_path = repo.path().join(".claude/skills/rtgit/SKILL.md");
+    assert!(skill_path.is_file());
+    let show_out = rtgit().args(["skill", "show"]).output().unwrap();
+    assert!(show_out.status.success());
+    assert_eq!(
+        fs::read_to_string(&skill_path).unwrap(),
+        String::from_utf8(show_out.stdout).unwrap()
+    );
 }
 
 #[test]

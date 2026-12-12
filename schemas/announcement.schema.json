@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RTGit announcement",
-  "description": "A signed, non-authoritative message carried by the relay.",
+  "description": "A signed, non-authoritative message carried by the relay in an rtgit-relay/1 event payload.",
   "$defs": {
     "base": {
       "type": "object",
@@ -16,17 +16,10 @@
       ],
       "properties": {
         "protocol": { "const": "rtgit/1" },
-        "kind": {
-          "enum": [
-            "commit.announced",
-            "session.declared",
-            "session.heartbeat",
-            "session.closed"
-          ]
-        },
+        "kind": { "type": "string", "minLength": 1 },
         "repository_id": { "$ref": "common.schema.json#/$defs/repoId" },
         "participant_id": { "$ref": "common.schema.json#/$defs/participantId" },
-        "session_id": { "$ref": "common.schema.json#/$defs/sessionId" },
+        "session_id": { "pattern": "^(?:ses_[0-9A-HJKMNP-TV-Z]{26})?$" },
         "sent_at": { "$ref": "common.schema.json#/$defs/timestamp" },
         "signature": { "type": "string", "minLength": 1 }
       }
@@ -37,6 +30,43 @@
         "environment": { "type": "string" },
         "ide": { "type": "string" },
         "hostname_id": { "type": "string" }
+      }
+    },
+    "key": {
+      "type": "object",
+      "required": ["algorithm", "key", "fingerprint"],
+      "properties": {
+        "algorithm": { "enum": ["ssh", "openpgp"] },
+        "key": { "type": "string", "minLength": 1 },
+        "fingerprint": { "type": "string", "minLength": 1 },
+        "added_by": { "type": "string" },
+        "added_at": { "$ref": "common.schema.json#/$defs/timestamp" }
+      }
+    },
+    "participantRef": {
+      "type": "object",
+      "required": [
+        "participant_id",
+        "type",
+        "name",
+        "keys",
+        "trust",
+        "status",
+        "confirmed",
+        "enrolled_by"
+      ],
+      "properties": {
+        "participant_id": { "$ref": "common.schema.json#/$defs/participantId" },
+        "type": { "$ref": "common.schema.json#/$defs/participantType" },
+        "name": { "type": "string", "minLength": 1 },
+        "keys": { "type": "array", "items": { "$ref": "#/$defs/key" } },
+        "capabilities": { "type": "array", "items": { "type": "string" } },
+        "trust": { "enum": ["trusted", "restricted"] },
+        "status": { "enum": ["active", "revoked"] },
+        "confirmed": { "type": "boolean" },
+        "enrolled_by": { "type": "string" },
+        "created_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/timestamp" }
       }
     }
   },
@@ -88,6 +118,104 @@
           "properties": {
             "kind": { "const": "session.closed" },
             "reason": { "type": "string" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["subject", "registry_commit"],
+          "properties": {
+            "kind": { "const": "registry.changed" },
+            "subject": { "$ref": "#/$defs/participantRef" },
+            "registry_commit": { "$ref": "common.schema.json#/$defs/commitOid" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["subject", "registry_commit"],
+          "properties": {
+            "kind": { "const": "registry.joined" },
+            "participant_id": { "description": "Equal to subject_participant.participant_id." },
+            "subject": { "$ref": "#/$defs/participantRef" },
+            "registry_commit": { "$ref": "common.schema.json#/$defs/commitOid" },
+            "summary": { "type": "string" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["commit_oid", "contract_id", "contract_status", "summary"],
+          "properties": {
+            "kind": { "const": "contract.announced" },
+            "commit_oid": { "$ref": "common.schema.json#/$defs/commitOid" },
+            "contract_id": { "$ref": "common.schema.json#/$defs/contractId" },
+            "contract_status": { "$ref": "common.schema.json#/$defs/contractStatus" },
+            "summary": { "type": "string" },
+            "to": { "type": "string" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["contract_id", "message"],
+          "properties": {
+            "kind": { "const": "negotiation.message" },
+            "contract_id": { "$ref": "common.schema.json#/$defs/contractId" },
+            "to": { "type": "string" },
+            "message": { "type": "string", "minLength": 1 },
+            "thread_id": { "type": "string" },
+            "proposal_commit": { "$ref": "common.schema.json#/$defs/commitOid" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["expires_at"],
+          "properties": {
+            "kind": { "const": "worker.available" },
+            "expires_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+            "message": { "type": "string" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["contract_id"],
+          "properties": {
+            "kind": { "const": "worker.busy" },
+            "contract_id": { "$ref": "common.schema.json#/$defs/contractId" },
+            "message": { "type": "string" }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        { "$ref": "#/$defs/base" },
+        {
+          "required": ["message"],
+          "properties": {
+            "kind": { "const": "worker.unavailable" },
+            "message": { "type": "string" }
           }
         }
       ]

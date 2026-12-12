@@ -34,8 +34,30 @@
     },
     "relays": {
       "type": "array",
-      "items": { "type": "string", "format": "uri" },
-      "default": []
+      "default": [],
+      "items": {
+        "oneOf": [
+          { "type": "string", "format": "uri" },
+          {
+            "type": "object",
+            "required": ["url"],
+            "additionalProperties": false,
+            "properties": {
+              "url": { "type": "string", "format": "uri" },
+              "mode": { "enum": ["local", "cloud"] },
+              "priority": { "type": "integer", "default": 0 }
+            }
+          }
+        ]
+      }
+    },
+    "relay_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["auto", "local", "cloud"], "default": "auto" },
+        "require_tls_for_cloud": { "type": "boolean", "default": true }
+      }
     },
     "gate_remote": { "type": "string", "minLength": 1 }
   }

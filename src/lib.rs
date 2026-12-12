@@ -15,6 +15,7 @@ pub mod model;
 pub mod project_map;
 pub mod push;
 pub mod relay;
+pub mod relay_protocol;
 pub mod schema;
 pub mod session;
 pub mod setup;

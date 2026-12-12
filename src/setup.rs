@@ -29,9 +29,21 @@ pub struct SetupContext {
     pub origin: Option<String>,
     pub signing_key: Option<String>,
     pub relays: Vec<String>,
+    pub relay_policy_mode: Option<String>,
     pub gate_hook: bool,
+    pub skill_installed: bool,
     pub dirty: bool,
     pub suggested_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SetupQuestion {
+    pub id: String,
+    pub prompt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -40,8 +52,11 @@ pub struct Answers {
     pub name: Option<String>,
     pub participant_type: Option<String>,
     pub key: Option<String>,
+    /// "remote" (cloud wss:// relay) or "local" (loopback ws://127.0.0.1 relay)
+    pub collab_mode: Option<String>,
     pub relay: Option<String>,
     pub open_join: Option<bool>,
+    pub install_skill: Option<bool>,
     pub commit: Option<bool>,
     pub push: Option<bool>,
     pub repo_url: Option<String>,
@@ -52,6 +67,7 @@ pub struct Answers {
 struct Plan {
     context: SetupContext,
     mode: String,
+    questions: Vec<SetupQuestion>,
     actions: Vec<String>,
     warnings: Vec<String>,
     answers: Answers,
@@ -135,6 +151,8 @@ fn detect(root: &Path) -> Result<SetupContext> {
     let origin = git(&["remote", "get-url", "origin"]).filter(|value| !value.is_empty());
     let signing_key = git(&["config", "user.signingkey"]).filter(|value| !value.is_empty());
     let relays = read_relays(root, has_rtgit);
+    let relay_policy_mode = read_relay_policy_mode(root, has_rtgit);
+    let skill_installed = root.join(".claude/skills/rtgit/SKILL.md").is_file();
     let dirty = git(&["status", "--porcelain"])
         .map(|value| !value.is_empty())
         .unwrap_or(false);
@@ -173,10 +191,28 @@ fn detect(root: &Path) -> Result<SetupContext> {
         origin,
         signing_key,
         relays,
+        relay_policy_mode,
         gate_hook,
+        skill_installed,
         dirty,
         suggested_mode,
     })
+}
+
+fn read_relay_policy_mode(root: &Path, has_rtgit: bool) -> Option<String> {
+    if !has_rtgit {
+        return None;
+    }
+    fs::read_to_string(root.join(".rtgit/config.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| {
+            value
+                .get("relay_policy")
+                .and_then(|policy| policy.get("mode"))
+                .and_then(|mode| mode.as_str())
+                .map(str::to_string)
+        })
 }
 
 fn read_relays(root: &Path, has_rtgit: bool) -> Vec<String> {
@@ -193,7 +229,11 @@ fn read_relays(root: &Path, has_rtgit: bool) -> Vec<String> {
                 .map(|items| {
                     items
                         .iter()
-                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .filter_map(|item| {
+                            item.as_str()
+                                .or_else(|| item.get("url").and_then(|url| url.as_str()))
+                                .map(str::to_string)
+                        })
                         .collect()
                 })
         })
@@ -306,12 +346,106 @@ fn plan_actions(context: &SetupContext, mode: &str, answers: &Answers) -> Vec<St
     }
 }
 
+const LOCAL_RELAY: &str = "ws://127.0.0.1:8787/v1";
+
+fn collab_mode_choice(answers: &Answers) -> &str {
+    match answers.collab_mode.as_deref() {
+        Some("local") => "local",
+        Some("remote") => "remote",
+        _ => match answers.relay.as_deref() {
+            Some(url) if is_loopback_relay(url) => "local",
+            _ => "remote",
+        },
+    }
+}
+
+fn is_loopback_relay(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("ws://127.0.0.1")
+        || lower.starts_with("ws://localhost")
+        || lower.starts_with("ws://[::1]")
+}
+
 fn relay_choice(answers: &Answers) -> String {
     match answers.relay.as_deref() {
         Some("none") => "none".into(),
         Some(url) => url.into(),
-        None => DEFAULT_RELAY.into(),
+        None => {
+            if collab_mode_choice(answers) == "local" {
+                LOCAL_RELAY.into()
+            } else {
+                DEFAULT_RELAY.into()
+            }
+        }
     }
+}
+
+fn build_questions(context: &SetupContext, mode: &str, answers: &Answers) -> Vec<SetupQuestion> {
+    let mut questions = Vec::new();
+    if mode == "agent_join" && answers.repo_url.is_none() {
+        questions.push(SetupQuestion {
+            id: "repo_url".into(),
+            prompt: "Repository URL to join".into(),
+            choices: None,
+            default: None,
+        });
+    }
+    if answers.name.is_none() {
+        questions.push(SetupQuestion {
+            id: "name".into(),
+            prompt: "Your display name (human or agent)".into(),
+            choices: None,
+            default: Some(serde_json::json!(if mode == "agent_join" {
+                "Agent"
+            } else {
+                "Owner"
+            })),
+        });
+    }
+    if matches!(mode, "owner_new" | "owner_existing" | "repair") {
+        if answers.collab_mode.is_none() && answers.relay.is_none() {
+            questions.push(SetupQuestion {
+                id: "collab_mode".into(),
+                prompt: "Allow remote collaboration (cloud wss:// relay) or local-only collaboration (loopback ws://127.0.0.1 relay)?".into(),
+                choices: Some(vec!["remote".into(), "local".into()]),
+                default: Some(serde_json::json!(if context.origin.is_some() {
+                    "remote"
+                } else {
+                    "local"
+                })),
+            });
+        }
+        if answers.key.is_none() {
+            questions.push(SetupQuestion {
+                id: "key".into(),
+                prompt: "Path to OpenSSH public signing key".into(),
+                choices: None,
+                default: Some(serde_json::json!(
+                    context
+                        .signing_key
+                        .clone()
+                        .unwrap_or_else(|| "~/.ssh/id_ed25519.pub".to_string())
+                )),
+            });
+        }
+        if matches!(mode, "owner_new" | "owner_existing") && answers.open_join.is_none() {
+            questions.push(SetupQuestion {
+                id: "open_join".into(),
+                prompt: "Allow other agents to self-enroll under a human-signed join policy?".into(),
+                choices: Some(vec!["true".into(), "false".into()]),
+                default: Some(serde_json::json!(true)),
+            });
+        }
+    }
+    if !context.skill_installed && answers.install_skill.is_none() {
+        questions.push(SetupQuestion {
+            id: "install_skill".into(),
+            prompt: "Install the bundled RTGit agent skill into .claude/skills/rtgit/SKILL.md?".into(),
+            choices: Some(vec!["true".into(), "false".into()]),
+            default: Some(serde_json::json!(true)),
+        });
+    }
+    questions
 }
 
 fn print_plan(
@@ -322,9 +456,11 @@ fn print_plan(
 ) -> Result<()> {
     if actions.is_empty() {
         let actions = plan_actions(context, mode, answers);
+        let questions = build_questions(context, mode, answers);
         let plan = Plan {
             context: clone_context(context),
             mode: mode.to_string(),
+            questions,
             actions,
             warnings: warnings(context, mode),
             answers: answers.clone(),
@@ -332,9 +468,10 @@ fn print_plan(
         println!("{}", serde_json::to_string_pretty(&plan)?);
     } else {
         println!("RTGit setup");
-        println!("  repository: {}", context.path);
-        println!("  mode:       {mode}");
-        println!("  relay:      {}", relay_choice(answers));
+        println!("  repository:  {}", context.path);
+        println!("  mode:        {mode}");
+        println!("  collab_mode: {}", collab_mode_choice(answers));
+        println!("  relay:       {}", relay_choice(answers));
         println!("Plan:");
         for (index, action) in actions.iter().enumerate() {
             println!("  {}. {action}", index + 1);
@@ -355,7 +492,9 @@ fn clone_context(context: &SetupContext) -> SetupContext {
         origin: context.origin.clone(),
         signing_key: context.signing_key.clone(),
         relays: context.relays.clone(),
+        relay_policy_mode: context.relay_policy_mode.clone(),
         gate_hook: context.gate_hook,
+        skill_installed: context.skill_installed,
         dirty: context.dirty,
         suggested_mode: context.suggested_mode.clone(),
     }
@@ -375,22 +514,56 @@ fn warnings(context: &SetupContext, mode: &str) -> Vec<String> {
     warnings
 }
 
+pub const BUNDLED_SKILL: &str = include_str!("../skills/rtgit/SKILL.md");
+
+pub fn install_skill(target_root: &Path, global: bool) -> Result<PathBuf> {
+    let base = if global {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .context("could not determine home directory for global skill install")?;
+        PathBuf::from(home).join(".claude/skills/rtgit")
+    } else {
+        target_root.join(".claude/skills/rtgit")
+    };
+    fs::create_dir_all(&base).with_context(|| format!("creating {}", base.display()))?;
+    let path = base.join("SKILL.md");
+    fs::write(&path, BUNDLED_SKILL).with_context(|| format!("writing {}", path.display()))?;
+    println!("Installed RTGit skill at {}", path.display());
+    Ok(path)
+}
+
 fn execute(root: &Path, context: &SetupContext, mode: &str, answers: &Answers) -> Result<()> {
     match mode {
         "owner_new" | "owner_existing" => execute_owner(root, context, answers),
-        "agent_join" => join::run(join::JoinOptions {
-            url: answers.repo_url.clone(),
-            dir: answers.dir.as_ref().map(PathBuf::from),
-            name: answers.name.clone(),
-            key: answer_key(answers),
-            relay: answers.relay.clone().filter(|relay| relay != "none"),
-            gate: None,
-        }),
+        "agent_join" => {
+            join::run(join::JoinOptions {
+                url: answers.repo_url.clone(),
+                dir: answers.dir.as_ref().map(PathBuf::from),
+                name: answers.name.clone(),
+                key: answer_key(answers),
+                relay: answers.relay.clone().filter(|relay| relay != "none"),
+                gate: None,
+            })?;
+            if answers.install_skill.unwrap_or(true) {
+                let target = answers
+                    .dir
+                    .as_ref()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| root.to_path_buf());
+                if target.join(".rtgit").is_dir() && !target.join(".claude/skills/rtgit/SKILL.md").is_file() {
+                    install_skill(&target, false)?;
+                }
+            }
+            Ok(())
+        }
         "agent_current" => {
             if !context.has_rtgit {
                 bail!("agent_current requires .rtgit in the repository");
             }
             gate::install(root, gate::InstallMode::PrePush, false)?;
+            if answers.install_skill.unwrap_or(true) && !context.skill_installed {
+                install_skill(root, false)?;
+            }
             println!("Gate installed. Inspect open work with:");
             println!("  rtgit contract list --open");
             Ok(())
@@ -421,6 +594,8 @@ fn execute_owner(root: &Path, context: &SetupContext, answers: &Answers) -> Resu
     if !root.exists() {
         fs::create_dir_all(root)?;
     }
+    let choice = relay_choice(answers);
+    let relay_opt = (choice != "none").then_some(choice);
     if !context.has_rtgit {
         init::run(
             root,
@@ -431,13 +606,17 @@ fn execute_owner(root: &Path, context: &SetupContext, answers: &Answers) -> Resu
                 gpg_key: None,
                 project_name: None,
                 open_join: answers.open_join.unwrap_or(true),
-                relay: answers.relay.clone().filter(|relay| relay != "none"),
+                relay: relay_opt,
                 no_relay: answers.relay.as_deref() == Some("none"),
             },
         )?;
+        write_relay_policy(root, answers)?;
     } else {
         ensure_relay(root, answers)?;
         gate::install(root, gate::InstallMode::PrePush, false)?;
+    }
+    if answers.install_skill.unwrap_or(true) {
+        install_skill(root, false)?;
     }
     configure_signing(root, key.as_ref())?;
     if answers.commit.unwrap_or(true) {
@@ -464,6 +643,9 @@ fn execute_repair(root: &Path, context: &SetupContext, answers: &Answers) -> Res
         bail!("repair requires an initialized .rtgit directory");
     }
     ensure_relay(root, answers)?;
+    if answers.install_skill.unwrap_or(true) && !context.skill_installed {
+        install_skill(root, false)?;
+    }
     if context.bare {
         gate::install(root, gate::InstallMode::PreReceive, false)?;
     } else {
@@ -473,6 +655,31 @@ fn execute_repair(root: &Path, context: &SetupContext, answers: &Answers) -> Res
     if answers.commit.unwrap_or(false) {
         commit_initialization(root)?;
     }
+    Ok(())
+}
+
+fn write_relay_policy(root: &Path, answers: &Answers) -> Result<()> {
+    let path = root.join(".rtgit/config.json");
+    let mut config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).context("reading config")?)
+            .context("parsing config")?;
+    let choice = relay_choice(answers);
+    if choice == "none" {
+        return Ok(());
+    }
+    let mode = if is_loopback_relay(&choice) || collab_mode_choice(answers) == "local" {
+        "local"
+    } else {
+        "cloud"
+    };
+    config["relays"] = serde_json::json!([
+        { "url": choice, "mode": mode, "priority": 1 }
+    ]);
+    config["relay_policy"] = serde_json::json!({
+        "mode": mode,
+        "require_tls_for_cloud": true
+    });
+    fs::write(&path, serde_json::to_string_pretty(&config)? + "\n")?;
     Ok(())
 }
 
@@ -486,16 +693,27 @@ fn ensure_relay(root: &Path, answers: &Answers) -> Result<()> {
         .and_then(|value| value.as_array())
         .cloned()
         .unwrap_or_default();
-    if !relays.is_empty() {
+    if !relays.is_empty() && answers.collab_mode.is_none() && answers.relay.is_none() {
         return Ok(());
     }
     let choice = relay_choice(answers);
     if choice == "none" {
         return Ok(());
     }
-    config["relays"] = serde_json::json!([choice]);
+    let mode = if is_loopback_relay(&choice) || collab_mode_choice(answers) == "local" {
+        "local"
+    } else {
+        "cloud"
+    };
+    config["relays"] = serde_json::json!([
+        { "url": choice, "mode": mode, "priority": 1 }
+    ]);
+    config["relay_policy"] = serde_json::json!({
+        "mode": mode,
+        "require_tls_for_cloud": true
+    });
     fs::write(&path, serde_json::to_string_pretty(&config)? + "\n")?;
-    println!("Configured relay {choice}");
+    println!("Configured {mode} relay {choice}");
     Ok(())
 }
 
@@ -632,14 +850,26 @@ fn prompt_details(context: &SetupContext, answers: &mut Answers) -> Result<()> {
             .clone()
             .unwrap_or_else(|| "~/.ssh/id_ed25519.pub".to_string());
         answers.key = Some(prompt("Public signing key", default_key)?);
-        let default_relay = answers
-            .relay
-            .clone()
-            .unwrap_or_else(|| DEFAULT_RELAY.to_string());
+        let allow_remote = prompt_bool(
+            "Allow remote collaboration via cloud relay? (No = local-only loopback relay)",
+            answers.collab_mode.as_deref() != Some("local"),
+        )?;
+        answers.collab_mode = Some(if allow_remote { "remote" } else { "local" }.to_string());
+        let default_relay = answers.relay.clone().unwrap_or_else(|| {
+            if allow_remote {
+                DEFAULT_RELAY.to_string()
+            } else {
+                LOCAL_RELAY.to_string()
+            }
+        });
         answers.relay = Some(prompt("Relay URL (or none)", default_relay)?);
         answers.open_join = Some(prompt_bool(
             "Allow agents to self-enroll?",
             answers.open_join.unwrap_or(true),
+        )?);
+        answers.install_skill = Some(prompt_bool(
+            "Install bundled RTGit agent skill into .claude/skills/rtgit/SKILL.md?",
+            answers.install_skill.unwrap_or(true),
         )?);
         answers.commit = Some(prompt_bool(
             "Commit initialization?",

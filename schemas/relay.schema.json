@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RTGit relay frame",
+  "description": "One WebSocket text frame of the rtgit-relay/1 protocol. Every frame is a JSON object tagged by type and is limited to 64 KiB on the wire.",
+  "$defs": {
+    "repositoryId": { "$ref": "common.schema.json#/$defs/repoId" },
+    "participantId": { "$ref": "common.schema.json#/$defs/participantId" },
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "nonce": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "timestamp": { "$ref": "common.schema.json#/$defs/timestamp" },
+    "ephemeral": {
+      "type": "object",
+      "required": ["protocol", "kind", "repository_id", "participant_id", "sent_at", "ephemeral"],
+      "properties": {
+        "protocol": { "const": "rtgit/1" },
+        "kind": { "enum": ["session.closed"] },
+        "repository_id": { "$ref": "#/$defs/repositoryId" },
+        "participant_id": { "$ref": "#/$defs/participantId" },
+        "sent_at": { "$ref": "#/$defs/timestamp" },
+        "ephemeral": { "const": true }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["type", "protocol", "repository_id", "participant_id", "client_nonce"],
+      "properties": {
+        "type": { "const": "hello" },
+        "protocol": { "const": "rtgit-relay/1" },
+        "repository_id": { "$ref": "#/$defs/repositoryId" },
+        "participant_id": { "$ref": "#/$defs/participantId" },
+        "client_nonce": { "$ref": "#/$defs/nonce" },
+        "after_seq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "relay_nonce", "issued_at", "repository_id"],
+      "properties": {
+        "type": { "const": "challenge" },
+        "relay_nonce": { "$ref": "#/$defs/nonce" },
+        "issued_at": { "$ref": "#/$defs/timestamp" },
+        "repository_id": { "$ref": "#/$defs/repositoryId" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "signature"],
+      "properties": {
+        "type": { "const": "auth" },
+        "signature": { "type": "string", "minLength": 1 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "head_seq", "heartbeat_ms", "lease_ms", "capabilities"],
+      "properties": {
+        "type": { "const": "welcome" },
+        "head_seq": { "type": "integer", "minimum": 0 },
+        "heartbeat_ms": { "type": "integer", "minimum": 1000 },
+        "lease_ms": { "type": "integer", "minimum": 1000 },
+        "capabilities": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "after_seq"],
+      "properties": {
+        "type": { "const": "resume" },
+        "after_seq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "type",
+        "repository_id",
+        "participant_id",
+        "seq",
+        "event_id",
+        "received_at",
+        "payload"
+      ],
+      "properties": {
+        "type": { "const": "event" },
+        "repository_id": { "$ref": "#/$defs/repositoryId" },
+        "participant_id": { "$ref": "#/$defs/participantId" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "event_id": { "$ref": "#/$defs/eventId" },
+        "received_at": { "$ref": "#/$defs/timestamp" },
+        "ephemeral": { "type": "boolean", "default": false },
+        "payload": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "protocol",
+                "kind",
+                "repository_id",
+                "participant_id",
+                "session_id",
+                "sent_at",
+                "signature"
+              ],
+              "properties": {
+                "protocol": { "const": "rtgit/1" },
+                "kind": { "type": "string", "minLength": 1 },
+                "repository_id": { "$ref": "#/$defs/repositoryId" },
+                "participant_id": { "$ref": "#/$defs/participantId" },
+                "session_id": { "type": "string" },
+                "sent_at": { "$ref": "#/$defs/timestamp" },
+                "signature": { "type": "string", "minLength": 1 }
+              }
+            },
+            { "$ref": "#/$defs/ephemeral" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "seq"],
+      "properties": {
+        "type": { "const": "ack" },
+        "seq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "nonce"],
+      "properties": {
+        "type": { "const": "ping" },
+        "nonce": { "$ref": "#/$defs/nonce" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "nonce"],
+      "properties": {
+        "type": { "const": "pong" },
+        "nonce": { "$ref": "#/$defs/nonce" }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "code": {
+          "enum": [
+            "unauthorized",
+            "rate_limited",
+            "bad_envelope",
+            "repo_mismatch",
+            "slow_consumer",
+            "resync_required",
+            "duplicate_event",
+            "protocol_mismatch",
+            "lease_expired"
+          ]
+        },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  ]
+}
