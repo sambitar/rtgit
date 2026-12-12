@@ -801,6 +801,15 @@ pub fn verify(state: &State, announcement: &Announcement) -> Result<bool> {
 }
 
 pub fn watch(state: &mut State, relay: &str, json: bool) -> Result<()> {
+    watch_from(state, relay, json, None)
+}
+
+pub fn watch_from(
+    state: &mut State,
+    relay: &str,
+    json: bool,
+    initial_seq: Option<u64>,
+) -> Result<()> {
     relay_allowed(state, relay)?;
     let actor = resolve_actor(state, &state.root, None)?;
     let repository_id = state.config.repository_id.clone();
@@ -812,7 +821,7 @@ pub fn watch(state: &mut State, relay: &str, json: bool) -> Result<()> {
         eprintln!("Watching {relay}");
         let mut seen_commits: std::collections::HashSet<(String, String)> =
             std::collections::HashSet::new();
-        let mut last_seq: Option<u64> = None;
+        let mut last_seq: Option<u64> = initial_seq;
         let mut consecutive_failures = 0u32;
         loop {
             let mut socket = match connect_client(
@@ -1019,7 +1028,21 @@ async fn connect_client(
     signer_root: &Path,
     after_seq: Option<u64>,
 ) -> Result<RelaySocket> {
-    let (mut socket, _) = tokio_tungstenite::connect_async(relay)
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::header::{AUTHORIZATION, HeaderValue};
+
+    let mut request = relay
+        .into_client_request()
+        .with_context(|| format!("invalid relay URL {relay}"))?;
+    if let Ok(token) = std::env::var("RTGIT_RELAY_TOKEN") {
+        let token = token.trim();
+        if !token.is_empty() {
+            let value = HeaderValue::from_str(&format!("Bearer {token}"))
+                .context("RTGIT_RELAY_TOKEN contains invalid header characters")?;
+            request.headers_mut().insert(AUTHORIZATION, value);
+        }
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(request)
         .await
         .with_context(|| format!("connecting to relay {relay}"))?;
     let client_nonce = format!("{}", ulid::Ulid::new());

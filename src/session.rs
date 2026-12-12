@@ -67,12 +67,12 @@ pub fn start(root: &Path, state: &State, options: StartOptions) -> Result<()> {
         closed: false,
         closed_at: None,
     };
-    write_record(root, &record)?;
-    println!("Started session {session_id} for {}", actor.participant_id);
     if let Some(relay) = crate::announce::configured_relay(state, options.relay.as_deref()) {
         crate::announce::publish_session(root, state, actor, &record, "session.declared", &relay)
             .context("publishing the session declaration")?;
     }
+    write_record(root, &record)?;
+    println!("Started session {session_id} for {}", actor.participant_id);
     Ok(())
 }
 

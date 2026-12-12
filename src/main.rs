@@ -196,6 +196,12 @@ enum Command {
         relay: Option<String>,
         #[arg(long)]
         json: bool,
+        /// Replay buffered announcements from seq 0 on initial connect
+        #[arg(long)]
+        replay: bool,
+        /// Replay buffered announcements strictly after this sequence number
+        #[arg(long = "since-seq")]
+        since_seq: Option<u64>,
     },
     /// Publish announcements
     Announce {
@@ -263,6 +269,26 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Install or print the bundled RTGit agent skill
+    Skill {
+        #[command(subcommand)]
+        command: SkillCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillCommand {
+    /// Install the bundled SKILL.md into the repository or ~/.claude/skills/rtgit
+    Install {
+        /// Install globally under ~/.claude/skills/rtgit/SKILL.md
+        #[arg(long)]
+        global: bool,
+        /// Target repository directory (defaults to --path or current directory)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Print the bundled SKILL.md to stdout
+    Show,
 }
 
 #[derive(Subcommand)]
@@ -975,13 +1001,19 @@ fn run() -> Result<()> {
                 buffer_size,
             })
         }
-        Command::Watch { relay, json } => {
+        Command::Watch {
+            relay,
+            json,
+            replay,
+            since_seq,
+        } => {
             let root = find_root(cli.path.as_deref())?;
             let mut state = validate::State::load(&root)?;
             let url = announce::configured_relay(&state, relay.as_deref()).ok_or_else(|| {
                 anyhow::anyhow!("no relay configured; pass --relay or add one to config.json")
             })?;
-            announce::watch(&mut state, &url, json)
+            let initial_seq = since_seq.or_else(|| replay.then_some(0));
+            announce::watch_from(&mut state, &url, json, initial_seq)
         }
         Command::Announce { command } => {
             let root = find_root(cli.path.as_deref())?;
@@ -1124,6 +1156,19 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
+        Command::Skill { command } => match command {
+            SkillCommand::Install { global, dir } => {
+                let target = dir
+                    .or(cli.path)
+                    .unwrap_or_else(|| PathBuf::from("."));
+                setup::install_skill(&target, global)?;
+                Ok(())
+            }
+            SkillCommand::Show => {
+                print!("{}", setup::BUNDLED_SKILL);
+                Ok(())
+            }
+        },
         Command::SchemaCheck { json } => {
             let root = find_root(cli.path.as_deref())?;
             let report = schema::check_repository(&root)?;

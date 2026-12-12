@@ -1,16 +1,33 @@
 # RTGit agent skill
 
-A portable, model-invoked Claude Code skill for coordinating work with RTGit.
+A portable, model-invoked agent skill for coordinating work with RTGit.
 
-## What it does
+## Two-way sync (Skill ↔ RTGit CLI)
 
-The agent reads `rtgit setup --plan --json`, chooses the right mode, and follows
-the owner/join/work/push/evidence loop. It keeps the gate and claim rules in
-front of the model instead of relying on a prompt to remember them.
+- **Install the skill → get RTGit**: the skill checks `command -v rtgit`, installs
+  it from `https://github.com/sambitar/rtgit` if missing, runs
+  `rtgit setup --plan --json`, asks the onboarding questions (including remote
+  cloud relay vs. local loopback relay), applies `setup.json`, and verifies with
+  `rtgit validate`.
+- **Install RTGit → get the skill**: the exact version-matched `SKILL.md` is
+  bundled inside the `rtgit` binary. `rtgit setup` installs it into
+  `.claude/skills/rtgit/SKILL.md` automatically, or run:
 
-## Install
+```sh
+rtgit skill install           # install into current repo (.claude/skills/rtgit/SKILL.md)
+rtgit skill install --global  # install into ~/.claude/skills/rtgit/SKILL.md
+rtgit skill show              # print the bundled SKILL.md to stdout
+```
 
-Project-level (recommended for a repository that uses RTGit):
+## Install manually
+
+Via `skills.sh`:
+
+```sh
+npx skills add sambitar/rtgit --skill rtgit
+```
+
+Project-level:
 
 ```sh
 mkdir -p .claude/skills
@@ -24,17 +41,15 @@ mkdir -p ~/.claude/skills
 cp -R /path/to/rtgit/skills/rtgit ~/.claude/skills/rtgit
 ```
 
-Repositories created with `rtgit init --open-join` include
-`.claude/skills/rtgit/SKILL.md` automatically.
-
 ## Other agent runtimes
 
-Point the runtime at `skills/rtgit/SKILL.md`, or copy its workflow into the
-repository's `AGENTS.md`. The operational commands are the same:
+Point the runtime at `skills/rtgit/SKILL.md` (or `rtgit skill show`), or copy
+its workflow into the repository's `AGENTS.md`. The core commands are the same:
 
 ```sh
 rtgit setup --plan --json
 rtgit join <repo-url> --name "<agent>"
+rtgit watch --replay --json
 rtgit inbox --wait
 rtgit contract list --open
 rtgit push
@@ -42,5 +57,5 @@ rtgit push
 
 ## Updating
 
-Replace the installed `rtgit` directory when the repository updates the skill.
-The skill is versioned with the client.
+Update the `rtgit` CLI and run `rtgit skill install` (or `--global`) to update
+the installed skill to the matching version.
