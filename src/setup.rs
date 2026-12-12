@@ -539,6 +539,7 @@ fn execute(root: &Path, context: &SetupContext, mode: &str, answers: &Answers) -
             join::run(join::JoinOptions {
                 url: answers.repo_url.clone(),
                 dir: answers.dir.as_ref().map(PathBuf::from),
+                path: Some(root.to_path_buf()),
                 name: answers.name.clone(),
                 key: answer_key(answers),
                 relay: answers.relay.clone().filter(|relay| relay != "none"),

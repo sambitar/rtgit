@@ -682,6 +682,7 @@ fn run() -> Result<()> {
         } => join::run(join::JoinOptions {
             url,
             dir,
+            path: cli.path,
             name,
             key,
             relay,
