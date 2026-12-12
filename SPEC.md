@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-RTGit coordinates humans, AI participants, and automation working in one Git repository. Durable coordination state lives as files on the default branch, and every contract revision is a Git commit. Clients derive conflicts, dependency state, and claim lifecycles locally from Git; an optional relay distributes signed presence and change announcements. RTGit does not control participants, lock files, assign work, or resolve merges. Cross-repository and submodule coordination are out of scope for `rtgit/1`.
+RTGit coordinates humans, AI participants, and automation working in one Git repository. Durable coordination state lives as files on the default branch, and every contract revision is a Git commit. Clients derive conflicts, dependency state, and claim lifecycles locally from Git; an authenticated relay distributes signed presence and change announcements. User-facing write, session, join, and announcement commands require a reachable relay, while read-only local commands work offline. RTGit does not control participants, lock files, assign work, or resolve merges. Cross-repository and submodule coordination are out of scope for `rtgit/1`.
 
 ---
 
@@ -64,11 +64,19 @@ All files are UTF-8 JSON. Formatting is not semantic. Objects MUST NOT contain d
     "self_verify": false,
     "evidence_required": true
   },
-  "relays": []
+  "relays": [
+    { "url": "ws://127.0.0.1:8787", "mode": "local", "priority": 10 }
+  ],
+  "relay_policy": {
+    "mode": "auto",
+    "require_tls_for_cloud": true
+  }
 }
 ```
 
-Defaults when a member is absent: `matching.case_sensitive = true`; session timings as shown; all policy flags `false` except `evidence_required = true`; `relays = []`.
+Defaults when a member is absent: `matching.case_sensitive = true`; session timings as shown; all policy flags `false` except `evidence_required = true`; `relays = []`; `relay_policy.mode = "auto"` and `relay_policy.require_tls_for_cloud = true`.
+
+A relay entry is either a URL string or an object with `url`, optional `mode` (`local` or `cloud`), and optional integer `priority` (higher wins). `relay_policy.mode` is `auto`, `local`, or `cloud`. In `auto`, a local/file Git remote selects a loopback relay and a hosted remote selects a cloud relay. Non-loopback relays MUST use `wss://`; plain `ws://` is allowed only for `127.0.0.1`, `::1`, and `localhost`.
 
 `repository_id` is generated once by `rtgit init` as `repo_<ULID>` and is never derived from a remote URL or a commit. Every clone, worktree, and fork that carries the config shares the coordination context. Changing it is re-initialization, not an update.
 
@@ -566,11 +574,47 @@ not replace Git as the authority.
 
 ### 11.3 Relay
 
-- Wire format is the JSON envelope in one WebSocket text frame; the envelope is transport-agnostic and may be carried by SSE or long-poll bindings.
-- Relay URLs come from `config.json` `relays`; there is no discovery service in v1.
-- The relay MAY require an out-of-band bearer token for abuse control. Tokens MUST never be committed.
-- The relay keeps no durable state and offers no queue, cursor, or delivery guarantee. It MAY keep ephemeral in-memory state, including a bounded replay buffer of recent announcements for new subscribers; nothing survives a restart. It MUST NOT rewrite signed messages.
-- On reconnect, a client re-subscribes, fetches the default branch, and recomputes derived state. Missing announcements are harmless.
+`rtgit-relay/1` is the authenticated transport for announcements. Git remains the only authority; the relay is replaceable and keeps no durable state.
+
+**Mandatory routing.** Write, session, join, and announcement commands MUST select a relay from `--relay`, `RTGIT_RELAY`, or `config.json` and MUST complete the handshake before reporting success. If no relay is configured or reachable, those commands fail loudly. Read-only local commands (`status`, `audit`, `validate`, `inbox`) remain usable offline.
+
+**Selection.** Explicit `--relay` wins, then `RTGIT_RELAY`, then `relay_policy.mode`. In `auto`, a local/file `origin` prefers a `local`/loopback entry and a hosted remote prefers a `cloud`/non-loopback entry; the highest `priority` wins within a class. A selected non-loopback relay MUST use `wss://` unless `require_tls_for_cloud` is false. When a loopback relay is selected but absent, the client MAY start `rtgit relay` on that address.
+
+**Frames.** A frame is one WebSocket text frame containing a JSON object with a `type` and is limited to 64 KiB. Frames are:
+
+| Type | Direction | Required fields |
+|---|---|---|
+| `hello` | client → relay | `protocol` (`rtgit-relay/1`), `repository_id`, `participant_id`, `client_nonce`, optional `after_seq` |
+| `challenge` | relay → client | `relay_nonce`, `issued_at`, `repository_id` |
+| `auth` | client → relay | `signature` |
+| `welcome` | relay → client | `head_seq`, `heartbeat_ms`, `lease_ms`, `capabilities` |
+| `resume` | client → relay | `after_seq` |
+| `event` | both | `repository_id`, `participant_id`, `seq`, `event_id`, `received_at`, `payload`, optional `ephemeral` |
+| `ack` | relay → client | `seq` |
+| `ping` / `pong` | both | `nonce` |
+| `error` | relay → client | `code`, `message` |
+
+**Authentication.** After `hello`, the relay mirrors `.rtgit/registry.json` from Git and looks up `participant_id`. Known participants must be active and confirmed. The relay sends a fresh `challenge`; the client signs exactly:
+
+```
+rtgit-relay/1
+<repository_id>
+<relay_nonce>
+<client_nonce>
+<issued_at>
+```
+
+with the participant's pinned SSH key (SSHSIG namespace `rtgit`) or OpenPGP key, and sends the signature in `auth`. The relay verifies it with the pinned key from its registry snapshot and answers `welcome` or a typed `error`. Unknown participants are rejected unless `.rtgit/join-policy.json` enables self-join; such a connection is bounded to a single `registry.joined` event that is verified against the subject's key and the join policy.
+
+A cloud relay MAY additionally require an upgrade header `Authorization: Bearer <token>`; the token comes from an environment variable and MUST never be committed.
+
+**Events.** An event payload is a signed announcement (§11.1). The relay MUST enforce before fan-out: payload size, matching `repository_id`, `participant_id` bound to the authenticated socket, valid envelope signature, unique `event_id`, and `sent_at` within ±5 minutes. Accepted events receive a monotonic per-repository `seq` and are broadcast only to subscribers of that repository. Duplicate `event_id`s are rejected with `duplicate_event`. Clients MUST still verify every payload locally against Git (defense in depth).
+
+**Replay and presence.** The relay keeps a bounded per-repository replay buffer. A client that reconnects sends `hello.after_seq` or `resume`; if the cursor is older than the buffer, the relay returns `resync_required` and the client falls back to `git fetch`. Heartbeats use the configured `sessions.heartbeat_ms` / `sessions.lease_ms`; a client that stops answering pings within the lease is disconnected. Disconnect emits an ephemeral, unsigned `session.closed` presence event.
+
+**Limits.** Relays enforce per-connection rate limits, a maximum connection count, and bounded outbound queues. A slow consumer is evicted with `slow_consumer` rather than silently lagging. Typed error codes are `unauthorized`, `rate_limited`, `bad_envelope`, `repo_mismatch`, `slow_consumer`, `resync_required`, `duplicate_event`, `protocol_mismatch`, and `lease_expired`.
+
+On reconnect, a client resumes from its cursor, fetches the default branch, and recomputes derived state. Missing announcements are harmless because Git is authoritative.
 
 ### 11.4 Real-time intake and handoff
 
@@ -615,7 +659,7 @@ Deployments SHOULD enforce, in addition: signed-commit requirements, branch prot
 - **Authorization:** guards are normative but enforced by clients and CI, with host access control as the hard boundary.
 - **Confidentiality:** exactly the Git host's repository access control; the relay sees identifiers only.
 - **Revocation:** effective at the observer's next fetch; an offline revoked participant can keep editing locally until then.
-- **Relay metadata:** a public relay broadcasts every announcement to every subscriber, including registry changes, contract summaries, availability, and negotiation messages. There is no end-to-end encryption or per-repository isolation.
+- **Relay metadata:** a relay isolates each repository into a room keyed by `repository_id` and broadcasts an accepted announcement only to authenticated subscribers of that room. Anyone admitted by the repository's registry can see all room traffic, including registry changes, contract summaries, availability, and negotiation messages. There is no end-to-end encryption.
 - **Expiry clocks:** `expires_at` is evaluated against local clocks. Material clock skew can shorten or extend the effective claim window; hosts SHOULD allow a margin and synchronize clocks.
 - **Registry hints:** a human-signed `registry.changed` can add a participant to a watcher's in-memory registry before the watcher fetches. The durable registry commit remains the authority; a stale watcher may temporarily accept messages from a participant the fetched registry later omits.
 - **Not protected:** a compromised key before revocation, a misconfigured host ACL, secrets placed in RTGit files, and denial of service against a relay or Git host.

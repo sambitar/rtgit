@@ -97,7 +97,7 @@ Claims are derived from `active` contracts and released on completion. Verificat
 | **Session** | Scoped presence with an expiry. Session-scoped contracts release automatically. |
 | **Evidence** | Commit and structured test/check records attached to a contract. |
 | **Verification** | A separate participant confirms a completed contract, under policy. |
-| **Relay** | A stateless WebSocket fan-out for signed presence and coordination announcements. |
+| **Relay** | An authenticated, per-repository WebSocket relay for signed presence and coordination announcements. |
 
 Read [SPEC.md](SPEC.md) for the protocol and [GLOSSARY.md](GLOSSARY.md) for the canonical vocabulary.
 
@@ -202,12 +202,18 @@ rtgit push
 
 ### 4. Relay
 
-Live coordination works out of the box via the best-effort public demo relay (`wss://hushrelay.space/rtgit`), or you can run your own:
+Live coordination uses the best-effort public demo relay (`wss://hushrelay.space/rtgit`), or you can run your own. The relay speaks `rtgit-relay/1`: clients prove identity with their pinned signing key, and the relay only broadcasts verified events to authenticated participants of the same repository.
 
 ```sh
-rtgit relay --bind 127.0.0.1:8788
-rtgit init ... --relay ws://127.0.0.1:8788   # or --no-relay to disable
+# authenticate against this repository's .rtgit/registry.json
+rtgit relay --bind 127.0.0.1:8788 --repo-root .
+
+rtgit init ... --relay ws://127.0.0.1:8788   # or --no-relay for an offline repository
 ```
+
+Cloud relays must use `wss://`. For an outer abuse-control gate, set a bearer token in an environment variable and start the relay with `--auth-token-env NAME`; clients then send `Authorization: Bearer <token>`.
+
+Write, session, join, and announcement commands require a working relay handshake and fail loudly if the selected relay is unreachable. Read-only commands (`status`, `audit`, `validate`, `inbox`) work offline.
 
 > The public demo relay carries signed coordination metadata, not message contents. Run your own relay for production or private work.
 

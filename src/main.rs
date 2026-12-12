@@ -172,10 +172,23 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Run the stateless announcement relay
+    /// Run the authenticated per-repository relay
     Relay {
+        /// Optional `serve` action; `rtgit relay` and `rtgit relay serve` are equivalent
+        #[arg(value_name = "ACTION")]
+        action: Option<String>,
         #[arg(long, default_value = "127.0.0.1:8787")]
         bind: String,
+        /// Repository whose .rtgit registry authenticates connections
+        #[arg(long = "repo-root", default_value = ".")]
+        repo_root: std::path::PathBuf,
+        /// Environment variable holding an optional outer bearer token
+        #[arg(long = "auth-token-env")]
+        auth_token_env: Option<String>,
+        #[arg(long = "max-connections", default_value_t = 100)]
+        max_connections: usize,
+        #[arg(long = "buffer-size", default_value_t = 500)]
+        buffer_size: usize,
     },
     /// Watch relay announcements
     Watch {
@@ -936,7 +949,32 @@ fn run() -> Result<()> {
                 },
             )
         }
-        Command::Relay { bind } => relay::serve(&bind),
+        Command::Relay {
+            action,
+            bind,
+            repo_root,
+            auth_token_env,
+            max_connections,
+            buffer_size,
+        } => {
+            if let Some(action) = action
+                && action != "serve"
+            {
+                anyhow::bail!("unknown relay action '{action}'; expected `serve`");
+            }
+            let repo_root = if repo_root == std::path::Path::new(".") {
+                find_root(cli.path.as_deref())?
+            } else {
+                repo_root
+            };
+            relay::serve(relay::ServeOptions {
+                bind,
+                repo_root,
+                auth_token_env,
+                max_connections,
+                buffer_size,
+            })
+        }
         Command::Watch { relay, json } => {
             let root = find_root(cli.path.as_deref())?;
             let mut state = validate::State::load(&root)?;

@@ -193,7 +193,11 @@ fn read_relays(root: &Path, has_rtgit: bool) -> Vec<String> {
                 .map(|items| {
                     items
                         .iter()
-                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .filter_map(|item| {
+                            item.as_str()
+                                .or_else(|| item.get("url").and_then(|url| url.as_str()))
+                                .map(str::to_string)
+                        })
                         .collect()
                 })
         })

@@ -47,12 +47,12 @@ pub fn run(cwd: &Path, options: InitOptions) -> Result<()> {
     let relays = if options.no_relay {
         Vec::new()
     } else {
-        vec![
+        vec![RelayEntry::Url(
             options
                 .relay
                 .clone()
                 .unwrap_or_else(|| crate::model::DEFAULT_RELAY.to_string()),
-        ]
+        )]
     };
     let (key_text, algorithm, fingerprint) = if let Some(gpg_key) = options.gpg_key {
         (
@@ -104,6 +104,7 @@ pub fn run(cwd: &Path, options: InitOptions) -> Result<()> {
         sessions: Sessions::default(),
         policy: Policy::default(),
         relays,
+        relay_policy: RelayPolicy::default(),
         gate_remote: None,
     };
 

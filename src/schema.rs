@@ -10,6 +10,7 @@ const REGISTRY: &str = include_str!("../schemas/registry.schema.json");
 const CONTRACT: &str = include_str!("../schemas/contract.schema.json");
 const PROJECT_MAP: &str = include_str!("../schemas/project-map.schema.json");
 const ANNOUNCEMENT: &str = include_str!("../schemas/announcement.schema.json");
+const RELAY: &str = include_str!("../schemas/relay.schema.json");
 
 #[derive(Debug, Serialize)]
 pub struct SchemaReport {
@@ -40,6 +41,7 @@ fn schema_text(kind: &str) -> Result<&'static str> {
         "contract" => Ok(CONTRACT),
         "project-map" => Ok(PROJECT_MAP),
         "announcement" => Ok(ANNOUNCEMENT),
+        "relay" => Ok(RELAY),
         other => bail!("unknown schema kind '{other}'"),
     }
 }
