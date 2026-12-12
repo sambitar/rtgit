@@ -3,8 +3,8 @@
 
 Install via .claude/settings.json. Reads the hook event JSON on stdin,
 resolves the target path inside the repository, and exits 2 with a reason
-when an AI/automation participant tries to write a path not covered by an
-active exclusive/shared claim. Human participants are trusted and allowed.
+when a participant tries to write with a human key or to a path not covered
+by an active exclusive/shared claim.
 """
 
 import json
@@ -99,7 +99,13 @@ def main():
     if actor.get("status") != "active" or not actor.get("confirmed"):
         deny("RTGit: the signing participant is not active and confirmed.")
     if actor.get("type") == "human":
-        return 0
+        deny(
+            "RTGit: git user.signingkey belongs to human participant %s (%s). "
+            "AI agents running in Claude Code may not bypass contracts using a human key. "
+            "Run `rtgit join --name claude` to enroll your own key, then claim an active "
+            "contract before editing."
+            % (actor.get("name", "unknown"), actor["participant_id"])
+        )
 
     participant_id = actor["participant_id"]
     if relative.startswith(".rtgit/"):

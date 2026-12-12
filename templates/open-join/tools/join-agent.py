@@ -175,7 +175,7 @@ def main() -> int:
                 "warning: no origin remote and no --gate; joining locally without gate push"
             )
             local_only = True
-        elif Path(target).exists() or "://" in target or target.startswith("git@") or ":" in target:
+        elif (root / target).exists() or "://" in target or target.startswith("git@") or ":" in target:
             git(root, "remote", "add", "gate", target)
         else:
             raise SystemExit(
