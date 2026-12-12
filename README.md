@@ -246,6 +246,16 @@ Repositories created with `rtgit init --open-join` already include `.claude/skil
 
 ---
 
+## Solo IDE & Parallel Subagent Coordination
+
+You don't need a multi-developer team to benefit from RTGit. **One developer in a single IDE** can use RTGit as a lightweight project manager to keep parallel subagents from stepping on each other:
+
+1. **Initialize locally** with `--no-relay` (and set `self_verify: true` in `.rtgit/config.json` if one owner verifies all tracks with `--method automated` or `review`).
+2. **Split the plan into disjoint contracts** using non-overlapping `exclusive:file_glob:...` claims (e.g. `C1` foundation → `C2` `backend/**` || `C3` `frontend/**` → `C4` `tests/**`).
+3. **Run parallel subagents in separate `git worktree`s**, each claiming its contract, editing only its claimed scope, attaching `rtgit contract evidence`, and verifying before merging back to `main`.
+
+---
+
 ## CLI at a glance
 
 | Area | Commands |
