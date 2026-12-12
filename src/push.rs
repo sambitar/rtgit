@@ -32,7 +32,26 @@ pub fn run(root: &Path, options: PushOptions) -> Result<()> {
     validate(root, base.as_deref(), &head)?;
 
     fetch(root, &remote)?;
-    let fetched = remote_tip(root, &remote, &branch);
+    let tracking = remote_tip(root, &remote, &branch);
+    let advertised = advertised_tip(root, &remote, &branch)?;
+    if tracking.is_some() && advertised.is_none() {
+        let reference = format!("refs/remotes/{remote}/{branch}");
+        bail!(
+            "stale remote-tracking ref {reference}: {remote} does not advertise \
+             refs/heads/{branch}. Refusing to rebase onto it.\n\
+             Fix:\n  git update-ref -d {reference}\n  git update-ref -d refs/remotes/{remote}/HEAD\n  \
+             git fetch {remote}"
+        );
+    }
+    if let (Some(tracking), Some(advertised)) = (&tracking, &advertised)
+        && tracking != advertised
+    {
+        bail!(
+            "remote-tracking ref refs/remotes/{remote}/{branch} is {tracking}, but \
+             {remote} advertises {advertised}. Run `git fetch {remote}` and retry."
+        );
+    }
+    let fetched = advertised.or(tracking);
     if fetched != base {
         base = fetched;
         validate(root, base.as_deref(), &head)?;
@@ -150,6 +169,32 @@ fn remote_tip(root: &Path, remote: &str, branch: &str) -> Option<String> {
     }
     let oid = String::from_utf8_lossy(&output.stdout).trim().to_string();
     (!oid.is_empty()).then_some(oid)
+}
+
+fn advertised_tip(root: &Path, remote: &str, branch: &str) -> Result<Option<String>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-remote", remote, &format!("refs/heads/{branch}")])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env(
+            "GIT_SSH_COMMAND",
+            "ssh -o ConnectTimeout=3 -o BatchMode=yes",
+        )
+        .output()
+        .context("running git ls-remote")?;
+    if !output.status.success() {
+        bail!(
+            "git ls-remote {remote} failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(text
+        .split_whitespace()
+        .next()
+        .filter(|oid| !oid.is_empty())
+        .map(str::to_string))
 }
 
 fn fetch(root: &Path, remote: &str) -> Result<()> {

@@ -139,6 +139,13 @@ A key object: `algorithm` is `ssh` or `openpgp`; `key` is an OpenSSH authorized-
 2. The new participant signs an acknowledgment commit with a pinned key, setting `confirmed: true`.
 3. Until `confirmed`, the participant MUST NOT be treated as active for authorization.
 
+The **root commit is the exception**: there is no parent registry to acknowledge
+against, so the root owner record MUST be committed with `confirmed: true`.
+The two-step `false -> true` sequence applies only when a baseline registry
+already exists. Gates SHOULD report `enrollment.root-confirmed` for a root
+record with `confirmed: false`, and `enrollment.two-step` for a new non-root
+participant that starts confirmed.
+
 Enrollment authority beyond step 1 is the Git host's: deployments SHOULD protect `registry.json` with branch protection, required reviews, and CODEOWNERS naming humans.
 
 A deployment MAY instead publish a human-signed `.rtgit/join-policy.json` and

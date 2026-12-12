@@ -433,6 +433,8 @@ fn execute_owner(root: &Path, context: &SetupContext, answers: &Answers) -> Resu
                 open_join: answers.open_join.unwrap_or(true),
                 relay: answers.relay.clone().filter(|relay| relay != "none"),
                 no_relay: answers.relay.as_deref() == Some("none"),
+                local_origin: None,
+                force: false,
             },
         )?;
     } else {

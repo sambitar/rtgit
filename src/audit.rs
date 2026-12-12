@@ -18,6 +18,8 @@ pub struct Violation {
     pub commit: String,
     pub file: Option<String>,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
 }
 
 pub fn run(root: &Path) -> Result<AuditReport> {
@@ -121,6 +123,36 @@ fn audit_commits(root: &Path, commits: Vec<String>) -> Result<AuditReport> {
                 None,
                 signature_problem(signature_status).into(),
             );
+        }
+
+        if is_root_commit(root, &commit) {
+            let signer = registry.participants.iter().find(|participant| {
+                participant.status == RegistryStatus::Active
+                    && (participant.participant_id == principal
+                        || (!fingerprint.is_empty()
+                            && participant
+                                .keys
+                                .iter()
+                                .any(|key| keys::fingerprint_eq(&key.fingerprint, &fingerprint))))
+            });
+            if let Some(signer) = signer
+                && !signer.confirmed
+            {
+                push_rule(
+                    &mut violations,
+                    &commit,
+                    Some(".rtgit/registry.json".into()),
+                    format!(
+                        "root enrollment must use confirmed:true (participant {} is \
+                         confirmed:false); two-step enrollment applies only after a \
+                         baseline registry exists. Fix: set confirmed:true on the owner \
+                         in the root commit",
+                        signer.participant_id
+                    ),
+                    Some("enrollment.root-confirmed"),
+                );
+                continue;
+            }
         }
 
         let actor = match actor_at(&registry, &principal, &fingerprint) {
@@ -587,6 +619,23 @@ fn contract_at(root: &Path, revision: &str, path: &str) -> Option<Contract> {
     git::show(root, revision, path).and_then(|bytes| serde_json::from_slice(&bytes).ok())
 }
 
+fn is_root_commit(root: &Path, commit: &str) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-list", "--parents", "-n", "1", commit])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .count()
+                == 1
+        })
+        .unwrap_or(false)
+}
+
 fn signature_problem(status: char) -> &'static str {
     match status {
         'U' => "signed, but the key is not trusted by the registry at this commit",
@@ -600,10 +649,21 @@ fn signature_problem(status: char) -> &'static str {
 }
 
 fn push(violations: &mut Vec<Violation>, commit: &str, file: Option<String>, message: String) {
+    push_rule(violations, commit, file, message, None);
+}
+
+fn push_rule(
+    violations: &mut Vec<Violation>,
+    commit: &str,
+    file: Option<String>,
+    message: String,
+    rule: Option<&str>,
+) {
     violations.push(Violation {
         commit: commit.to_string(),
         file,
         message,
+        rule: rule.map(str::to_string),
     });
 }
 
@@ -749,14 +809,16 @@ fn audit_registry(
                     );
                 }
                 if new_p.confirmed {
-                    push(
+                    push_rule(
                         violations,
                         commit,
                         file.clone(),
                         format!(
-                            "newly enrolled participant {} must start with confirmed: false",
+                            "newly enrolled participant {} must start with confirmed:false, \
+                             then a second commit signed by its pinned key flips it to true",
                             new_p.participant_id
                         ),
+                        Some("enrollment.two-step"),
                     );
                 }
             }

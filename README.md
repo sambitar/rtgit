@@ -213,6 +213,94 @@ rtgit init ... --relay ws://127.0.0.1:8788   # or --no-relay to disable
 
 ---
 
+## Onboarding, diagnostics, and troubleshooting
+
+### Fresh local origin
+
+For a private workspace with a local bare origin:
+
+```sh
+git init -b main myrepo && cd myrepo
+rtgit init --open-join --name "Owner" --key ~/.ssh/id_ed25519.pub \
+  --local-origin ../myrepo-origin.git
+git add -A
+git commit -S -m "Initialize RTGit"
+rtgit push
+```
+
+`--local-origin` creates the bare repository if needed, sets `origin`, and
+prunes stale remote-tracking refs. It never pushes. If `origin` already points
+elsewhere, pass `--force` to replace it deliberately.
+
+```sh
+rtgit join ../myrepo-origin.git --dir ../agent-1 --name "agent-1" \
+  --key ~/.ssh/agent-1.pub --no-relay
+```
+
+### Enrollment rules
+
+| Case | `confirmed` in the enrollment commit | Commit sequence |
+|---|---|---|
+| Root owner created by `rtgit init` | **`true`** | one root commit |
+| Agent joining an existing registry | **`false`** first, then **`true`** | baseline registry exists; agent adds itself `confirmed:false`, then a second commit signed by its pinned key flips it to `true` |
+| Human adding another human | human-owned commit | normal human governance |
+
+The two-step acknowledgment is only valid once a baseline registry exists. A
+root registry with `confirmed:false` is rejected with
+`enrollment.root-confirmed`.
+
+### Doctor
+
+```sh
+rtgit doctor [--offline] [--json] [--fix]
+```
+
+Checks Git/RTGit state, contracts directory, signing, gate hook, relay
+configuration/reachability, origin, stale remote-tracking refs, worktree,
+registry owner/confirmation, root enrollment, sessions, contract expiry, and
+claim overlaps.
+
+Exit codes: **0** healthy, **1** warnings, **2** errors. `--json` emits stable
+check ids. `--fix` only creates the contracts directory, prunes stale remote
+refs, and removes expired local sessions; it never edits the registry,
+confirmed flags, or contracts.
+
+### Troubleshooting gate errors
+
+| Message / rule | Cause | Fix |
+|---|---|---|
+| `[enrollment.root-confirmed]` | The root commit enrolls the owner with `confirmed:false`. | Set `confirmed:true` in the root registry commit. |
+| `[enrollment.two-step]` | A newly joined participant started with `confirmed:true`. | Start `false`; a second commit signed by the pinned key flips it to `true`. |
+| `[claims.path]` | A changed path is not covered by the signer's active claim. | Claim or activate a contract that covers the path. |
+| `[claims.rtgit]` | An agent changed a `.rtgit` file outside enrollment/contract rules. | A human must change config, map, and other governance files. |
+| `[contract.standing]` | An agent tried to activate a standing contract. | Create a session-scoped contract, or have a human activate it. |
+| `[contract.session-expired]` | The contract's session/expiry has passed. | Start a session and create/accept a fresh contract. |
+| `[evidence.test-required]` | Completion lacks a passing structured check. | `rtgit contract evidence <id> --name tests --command "<cmd>" --result pass`. |
+| `[contract.parse]` | A contract file was deleted or is invalid JSON. | Restore it or supersede it with a valid transition. |
+| `stale remote-tracking ref refs/remotes/...` | Origin was repointed while an old tracking ref remained. | `git update-ref -d refs/remotes/<remote>/<branch>` and the matching `/HEAD`, then `git fetch`. |
+| `.rtgit/contracts` missing | Git does not track empty directories and an older clone lacked `.gitkeep`. | `rtgit doctor --fix`. |
+
+### Appendix: Vaulta onboarding failures
+
+The Vaulta six-contract workspace exposed five onboarding defects; each now has
+a diagnostic:
+
+1. **Stale origin refs.** Repointing `origin` left the old
+   `refs/remotes/origin/main`; `rtgit push` rebased onto that ghost tip and
+   conflicted. It now refuses with the stale ref path and the
+   `git update-ref -d` fix; `doctor --fix` prunes it.
+2. **Root enrollment paradox.** A root registry with the owner
+   `confirmed:false` failed as “signer is not an active, confirmed
+   participant.” It now reports `enrollment.root-confirmed`.
+3. **Missing contracts directory.** A clone/reset without
+   `.rtgit/contracts/.gitkeep` made `contract new` fail with ENOENT. Init now
+   writes the sentinel, contract writes create the parent, and `doctor --fix`
+   repairs older clones.
+4. **Opaque gate messages.** Violations now carry stable rules and
+   remediation.
+5. **False setup confidence.** `doctor` checks origin emptiness, stale refs,
+   contracts directory, enrollment, and the rest before work starts.
+
 ## Agent skill
 
 RTGit ships a portable agent skill at [`skills/rtgit/SKILL.md`](skills/rtgit/SKILL.md) that teaches AI coding agents the context-aware setup, join, claim, push, evidence, and monitor loop.
@@ -258,6 +346,7 @@ You don't need a multi-developer team to benefit from RTGit. **One developer in 
 | Contracts | `contract new`, `list`, `claim`, `update`, `evidence`, `transition`, `verify` |
 | Sessions | `session start`, `heartbeat`, `stop`, `list` |
 | Communication | `watch`, `inbox`, `feed`, `available`, `negotiate`, `announce` |
+| Diagnostics | `doctor` |
 | Verification | `validate`, `check`, `audit`, `schema-check`, `design-check` |
 | Relay | `relay` |
 | Project map | `map add`, `approve`, `list` |

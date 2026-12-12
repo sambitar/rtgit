@@ -15,6 +15,8 @@ pub struct InitOptions {
     pub open_join: bool,
     pub relay: Option<String>,
     pub no_relay: bool,
+    pub local_origin: Option<PathBuf>,
+    pub force: bool,
 }
 
 pub fn run(cwd: &Path, options: InitOptions) -> Result<()> {
@@ -141,6 +143,13 @@ pub fn run(cwd: &Path, options: InitOptions) -> Result<()> {
 
     fs::create_dir_all(rtgit.join("contracts"))
         .with_context(|| format!("creating {}", rtgit.join("contracts").display()))?;
+    // Git does not track empty directories; a tracked sentinel keeps the
+    // contracts directory present in clones and after orphan resets.
+    let contracts_keep = rtgit.join("contracts/.gitkeep");
+    if !contracts_keep.exists() {
+        fs::write(&contracts_keep, "")
+            .with_context(|| format!("writing {}", contracts_keep.display()))?;
+    }
     write_json(&rtgit.join("config.json"), &config)?;
     write_json(&rtgit.join("registry.json"), &registry)?;
     write_json(&rtgit.join("project-map.json"), &map)?;
@@ -190,6 +199,13 @@ pub fn run(cwd: &Path, options: InitOptions) -> Result<()> {
         }
     }
 
+    if let Some(local_origin) = options.local_origin {
+        if bare {
+            bail!("--local-origin is only supported for non-bare owner repositories");
+        }
+        setup_local_origin(&root, &local_origin, options.force)?;
+    }
+
     println!("Initialized RTGit in {}", rtgit.display());
     println!("  repository_id: {repository_id}");
     println!("  participant:   {participant_id}");
@@ -237,6 +253,118 @@ fn write_open_join_tools(root: &Path) -> Result<()> {
             .with_context(|| format!("writing {}", skill.display()))?;
     }
     Ok(())
+}
+
+fn setup_local_origin(root: &Path, path: &Path, force: bool) -> Result<()> {
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if path.exists() {
+        let bare = Command::new("git")
+            .arg("-C")
+            .arg(&path)
+            .args(["rev-parse", "--is-bare-repository"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "true")
+            .unwrap_or(false);
+        if !bare {
+            bail!(
+                "{} exists but is not a bare Git repository; refusing to overwrite it",
+                path.display()
+            );
+        }
+    } else {
+        let status = Command::new("git")
+            .args(["init", "--bare", "-q", "-b", "main"])
+            .arg(&path)
+            .status()
+            .context("creating local bare origin")?;
+        if !status.success() {
+            bail!("could not create local bare origin at {}", path.display());
+        }
+    }
+
+    let existing = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["remote", "get-url", "origin"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
+    let target = path.display().to_string();
+    match existing {
+        Some(current) if same_path(&current, &target) => {}
+        Some(current) if !force => {
+            bail!("origin already points to {current}; pass --force to replace it with {target}")
+        }
+        Some(_) => {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["remote", "set-url", "origin", &target])
+                .status()
+                .context("updating origin")?;
+            if !status.success() {
+                bail!("could not update origin");
+            }
+        }
+        None => {
+            let status = Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["remote", "add", "origin", &target])
+                .status()
+                .context("adding origin")?;
+            if !status.success() {
+                bail!("could not add origin");
+            }
+        }
+    }
+
+    // A reused origin path may leave refs from a previous repository.
+    if let Ok(refs) = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/remotes/origin/",
+        ])
+        .output()
+        && refs.status.success()
+    {
+        for reference in String::from_utf8_lossy(&refs.stdout).lines() {
+            let reference = reference.trim();
+            if reference.is_empty() || reference.ends_with("/HEAD") {
+                continue;
+            }
+            let _ = Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["update-ref", "-d", reference])
+                .status();
+        }
+    }
+
+    println!("Local origin: {target}");
+    println!("Next:");
+    println!("  git add -A && git commit -S -m \"Initialize RTGit\"");
+    println!("  rtgit push");
+    Ok(())
+}
+
+fn same_path(a: &str, b: &str) -> bool {
+    let left = fs::canonicalize(a).unwrap_or_else(|_| PathBuf::from(a));
+    let right = fs::canonicalize(b).unwrap_or_else(|_| PathBuf::from(b));
+    left == right
 }
 
 fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<()> {
