@@ -229,6 +229,14 @@ fn write_open_join_tools(root: &Path) -> Result<()> {
         fs::write(&agents, crate::tooling::AGENTS_MD)
             .with_context(|| format!("writing {}", agents.display()))?;
     }
+    let claude_settings = root.join(".claude/settings.json");
+    if !claude_settings.exists() {
+        if let Some(parent) = claude_settings.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&claude_settings, crate::tooling::CLAUDE_SETTINGS_JSON)
+            .with_context(|| format!("writing {}", claude_settings.display()))?;
+    }
     let skill = root.join(".claude/skills/rtgit/SKILL.md");
     if !skill.exists() {
         if let Some(parent) = skill.parent() {

@@ -49,7 +49,7 @@ def slugify(name: str) -> str:
     return slug or "agent"
 
 
-def run(command, cwd=None, input_text=None):
+def run(command, cwd=None, input_text=None, env=None):
     return subprocess.run(
         command,
         cwd=str(cwd) if cwd else None,
@@ -57,6 +57,7 @@ def run(command, cwd=None, input_text=None):
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
 
 
@@ -160,14 +161,8 @@ def main() -> int:
         raise SystemExit("public key not found: %s" % public_key)
     fp = fingerprint(public_key)
 
-    git(root, "config", "user.name", name)
-    git(root, "config", "user.email", "%s@rtgit.local" % slug)
-    git(root, "config", "gpg.format", "ssh")
-    git(root, "config", "user.signingkey", str(public_key))
-    if (root / ".githooks").is_dir():
-        git(root, "config", "core.hooksPath", ".githooks")
-
     remotes = git(root, "remote").stdout.split()
+    local_only = False
     if "gate" not in remotes:
         origin = (
             git(root, "remote", "get-url", "origin").stdout.strip()
@@ -176,20 +171,38 @@ def main() -> int:
         )
         target = args.gate or origin
         if not target:
-            raise SystemExit(
-                "no origin remote and no --gate; add origin or pass --gate"
+            print(
+                "warning: no origin remote and no --gate; joining locally without gate push"
             )
-        if Path(target).exists() or "://" in target or target.startswith("git@") or ":" in target:
+            local_only = True
+        elif (root / target).exists() or "://" in target or target.startswith("git@") or ":" in target:
             git(root, "remote", "add", "gate", target)
         else:
             raise SystemExit(
                 "gate %s is not reachable; pass --gate or clone on the gate host"
                 % target
             )
+
+    existing_signing_key = git(
+        root, "config", "--local", "user.signingkey", check=False
+    ).stdout.strip()
+    if local_only and existing_signing_key and existing_signing_key != str(public_key):
+        print(
+            "warning: preserving existing local user.signingkey (%s); signing join commits with %s"
+            % (existing_signing_key, public_key)
+        )
+    else:
+        git(root, "config", "user.name", name)
+        git(root, "config", "user.email", "%s@rtgit.local" % slug)
+        git(root, "config", "gpg.format", "ssh")
+        git(root, "config", "user.signingkey", str(public_key))
+    if (root / ".githooks").is_dir():
+        git(root, "config", "core.hooksPath", ".githooks")
+
     branch = git(root, "symbolic-ref", "--short", "HEAD").stdout.strip()
     if branch != "main":
         raise SystemExit("join from main, not %s" % branch)
-    if not args.no_push:
+    if not args.no_push and not local_only:
         git(root, "fetch", "gate")
         git(root, "merge", "--ff-only", "gate/main")
 
@@ -297,11 +310,13 @@ def main() -> int:
         if result.returncode != 0:
             raise SystemExit("acknowledgment commit failed: " + result.stderr.strip())
 
-        if not args.no_push:
+        if not args.no_push and not local_only:
             result = run(["git", "-C", str(root), "push", "gate", "main"])
             if result.returncode != 0:
                 raise SystemExit("gate push failed: " + result.stderr.strip())
             print("enrolled and pushed: %s" % participant_id)
+        else:
+            print("enrolled locally: %s" % participant_id)
 
     relay = args.relay
     if not relay:
@@ -310,12 +325,26 @@ def main() -> int:
         relay = relays[0] if relays else None
 
     rtgit = find_rtgit()
+    rtgit_env = dict(os.environ)
+    rtgit_env.update(
+        {
+            "GIT_CONFIG_COUNT": "4",
+            "GIT_CONFIG_KEY_0": "user.name",
+            "GIT_CONFIG_VALUE_0": name,
+            "GIT_CONFIG_KEY_1": "user.email",
+            "GIT_CONFIG_VALUE_1": "%s@rtgit.local" % slug,
+            "GIT_CONFIG_KEY_2": "gpg.format",
+            "GIT_CONFIG_VALUE_2": "ssh",
+            "GIT_CONFIG_KEY_3": "user.signingkey",
+            "GIT_CONFIG_VALUE_3": str(public_key),
+        }
+    )
     if not args.no_join_announce:
         if rtgit:
             command = [rtgit, "announce", "join", "--path", str(root)]
             if relay:
                 command += ["--relay", relay]
-            result = run(command)
+            result = run(command, env=rtgit_env)
             print(result.stdout.strip() or result.stderr.strip())
             if result.returncode != 0:
                 print("warning: join announcement failed; watchers can fetch main")
@@ -401,7 +430,8 @@ def main() -> int:
                 "claude-code",
                 "--environment",
                 slug,
-            ]
+            ],
+            env=rtgit_env,
         )
         print(start.stdout.strip())
         session = ""
@@ -418,7 +448,8 @@ def main() -> int:
                 "available",
                 "--message",
                 "Joined via the open join policy; available for work",
-            ]
+            ],
+            env=rtgit_env,
         )
         print(available.stdout.strip() or available.stderr.strip())
 

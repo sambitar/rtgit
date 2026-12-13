@@ -27,9 +27,23 @@ pub const AGENT_TOOLS: &[EmbeddedTool] = &[
         content: include_str!("../templates/open-join/tools/restart-monitor.py"),
         executable: true,
     },
+    EmbeddedTool {
+        path: "tools/claude-claim-hook.py",
+        content: include_str!("../templates/open-join/tools/claude-claim-hook.py"),
+        executable: true,
+    },
+    EmbeddedTool {
+        path: "tools/rtgit_claims.py",
+        content: include_str!("../templates/open-join/tools/rtgit_claims.py"),
+        executable: false,
+    },
 ];
 
 pub const AGENTS_MD: &str = include_str!("../templates/open-join/AGENTS.md");
+
+/// Project-level Claude Code settings enabling the pre-edit claim hook.
+pub const CLAUDE_SETTINGS_JSON: &str =
+    include_str!("../templates/open-join/.claude/settings.json");
 
 /// Project-level Claude skill copied into newly initialized repositories.
 pub const SKILL_MD: &str = include_str!("../skills/rtgit/SKILL.md");

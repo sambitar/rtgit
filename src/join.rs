@@ -8,6 +8,7 @@ use std::process::Command;
 pub struct JoinOptions {
     pub url: Option<String>,
     pub dir: Option<PathBuf>,
+    pub path: Option<PathBuf>,
     pub name: Option<String>,
     pub key: Option<PathBuf>,
     pub relay: Option<String>,
@@ -32,7 +33,10 @@ pub fn run(options: JoinOptions) -> Result<()> {
             }
             target.canonicalize().context("resolving clone path")?
         }
-        None => std::env::current_dir()?,
+        None => match options.path {
+            Some(path) => path.canonicalize().context("resolving repository path")?,
+            None => std::env::current_dir()?,
+        },
     };
     let script = root.join("tools/join-agent.py");
     if !script.is_file() {
